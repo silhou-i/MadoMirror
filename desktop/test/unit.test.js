@@ -112,3 +112,13 @@ test('受け取り口ごとに、名前とアドレスが違う', () => {
   const r = new Receivers({ exe: '', keyFile: 'airplay.pem', mac: '02:11:22:33:44:ff' });
   assert.deepEqual([r.address(0), r.address(1)], ['02:11:22:33:44:ff', '02:11:22:33:44:00']);
 });
+test('別ウィンドウの中身の大きさが窓と違うときだけ、伝え直す', async () => {
+  const { Popouts } = require('../src/popouts');
+  const win = (page) => ({ set: [], isDestroyed: () => false, isMinimized: () => false, isMaximized: () => false, isFullScreen: () => false,
+    webContents: { executeJavaScript: async () => page, getZoomFactor: () => 1 }, getContentBounds: () => ({ x: 5, y: 6, width: 456, height: 810 }), setContentBounds(b) { this.set.push(b); } });
+  const good = win([456, 809]), bad = win([240, 810]);
+  assert.equal(await Popouts.prototype.matchSize(good), false);
+  assert.equal(good.set.length, 0);
+  assert.equal(await Popouts.prototype.matchSize(bad), true);
+  assert.deepEqual(bad.set, [{ x: 5, y: 6, width: 457, height: 811 }, { x: 5, y: 6, width: 456, height: 810 }]);
+});

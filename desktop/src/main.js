@@ -22,6 +22,9 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+// Windows may hand a video straight to the graphics driver as an overlay. With the same picture in two windows
+// of different sizes some drivers scale it wrongly, so let the browser engine draw it like everything else.
+app.commandLine.appendSwitch('disable_direct_composition_video_overlays');
 if (process.env.MADO_USERDATA) app.setPath('userData', process.env.MADO_USERDATA);
 
 if (!app.requestSingleInstanceLock()) app.quit();

@@ -41,10 +41,31 @@ class Popouts {
       if (!w.borderless) w.setContentBounds(old.isMaximized() ? old.getNormalBounds() : old.getContentBounds());
       if (old.isMaximized()) w.maximize();
     }
+    // the page must be laid out for the size the window really has; look again whenever it may have changed
+    const look = (ms) => setTimeout(() => this.matchSize(w), ms);
+    let settle;
+    w.on('resize', () => { if (w.nudging) return; clearTimeout(settle); settle = look(400); });
+    look(400); look(1500);
     const tell = () => { if (this.wins.get(id) === w && !this.main.isDestroyed()) this.main.webContents.send('pop-state', id, { maximized: w.isMaximized(), fullscreen: w.isFullScreen(), onTop: w.isAlwaysOnTop() }); };
     for (const e of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'always-on-top-changed']) w.on(e, tell);
     w.on('closed', () => { if (this.wins.get(id) === w) this.wins.delete(id); });
     tell();
+  }
+
+  // If the page still believes in another size, the picture is drawn into a part of the window:
+  // changing the size by a pixel and back makes the system report it again.
+  async matchSize(w) {
+    if (w.isDestroyed() || w.nudging || w.drag || w.isMinimized() || w.isMaximized() || w.isFullScreen()) return false;
+    const page = await w.webContents.executeJavaScript('[innerWidth, innerHeight]').catch(() => null);
+    if (!page || w.isDestroyed()) return false;
+    const b = w.getContentBounds(), zoom = w.webContents.getZoomFactor();
+    if (Math.abs(page[0] * zoom - b.width) <= 3 && Math.abs(page[1] * zoom - b.height) <= 3) return false;
+    w.nudging = true;
+    w.setContentBounds({ ...b, width: b.width + 1, height: b.height + 1 });
+    await new Promise((r) => setTimeout(r, 60));
+    if (!w.isDestroyed()) w.setContentBounds(b);
+    setTimeout(() => { w.nudging = false; }, 200);
+    return true;
   }
 
   do(id, action, a, b) {
@@ -54,6 +75,7 @@ class Popouts {
     else if (action === 'maximize') { if (w.isFullScreen()) w.setFullScreen(false); else if (w.isMaximized()) w.unmaximize(); else w.maximize(); }
     else if (action === 'fullscreen') w.setFullScreen(!w.isFullScreen());
     else if (action === 'top') w.setAlwaysOnTop(!w.isAlwaysOnTop());
+    else if (action === 'drag-end') w.drag = null;
     else if (action === 'drag-start') { const c = screen.getCursorScreenPoint(), at = w.getBounds(); w.drag = { dx: at.x - c.x, dy: at.y - c.y, width: at.width, height: at.height }; }
     else if (action === 'drag' && w.drag) { // the size is repeated because moving between differently scaled screens would change it
       const c = screen.getCursorScreenPoint();

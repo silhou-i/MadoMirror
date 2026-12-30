@@ -97,7 +97,7 @@ function pointer(p, view, doc, video) {
     video.setPointerCapture(e.pointerId);
     mado.popDo(p.id, 'drag-start');
   });
-  video.addEventListener('lostpointercapture', () => { drag = false; });
+  video.addEventListener('lostpointercapture', () => { drag = false; mado.popDo(p.id, 'drag-end'); });
   video.ondblclick = () => popAction(p, p.borderless ? 'maximize' : 'fullscreen');
   doc.addEventListener('keydown', (e) => {
     if (e.key === 'F11' || (e.key === 'Escape' && p.state.fullscreen)) { e.preventDefault(); popAction(p, 'fullscreen'); }
