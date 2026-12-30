@@ -1,7 +1,8 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const tiles = new Map(); // source id, or 'airplay' -> tile
+const tiles = new Map(); // source id, or 'airplay-0', 'airplay-1'… -> tile
 let state, link, address = '', qrFor = '';
+const isAir = (id) => id.startsWith('airplay-');
 const own = new Set(); // sources this window publishes itself; not shown again as tiles
 
 const hubUrl = (host) => `ws://${host}/ws`;
@@ -110,7 +111,7 @@ function stopRec(t) { t.rec.again = false; if (t.rec.recorder && t.rec.recorder.
 // ---- receiving through this PC's hub ----
 function connectHub() {
   link = new Mado.Link(hubUrl(`127.0.0.1:${state.port}`), { token: state.token, name: state.name, kind: 'host' }, {
-    welcome: (m) => { for (const id of [...tiles.keys()]) if (id !== 'airplay') removeTile(id); sync(m.sources); },
+    welcome: (m) => { for (const id of [...tiles.keys()]) if (!isAir(id)) removeTile(id); sync(m.sources); },
     sources: (m) => sync(m.sources),
     gone: (m) => removeTile(m.source),
     signal: (m) => { const t = tiles.get(m.from); if (t && t.receiver) t.receiver.signal(m.data); },
@@ -122,42 +123,46 @@ function sync(sources) {
     const t = addTile(s.id, s.name);
     t.receiver = new Mado.Receiver(link, s.id, { stream: (x) => setStream(t, x), retry: () => { t.el.querySelector('.wait').hidden = false; }, connected: () => {} });
   }
-  for (const id of [...tiles.keys()]) if (id !== 'airplay' && !sources.some((s) => s.id === id)) removeTile(id);
+  for (const id of [...tiles.keys()]) if (!isAir(id) && !sources.some((s) => s.id === id)) removeTile(id);
 }
 
 // ---- iPhone / iPad / Mac ----
-let air = null, airName = 'iPhone / iPad', relay = null, codeTimer;
-mado.onAirplayEvent((e) => {
-  if (e.event === 'client') airName = e.name || airName;
-  if (e.event === 'pin') {
+const airs = []; // one for each receiver: { name, volume, session, relay }
+let codeTimer, codeFor = -1;
+const airAt = (i) => (airs[i] = airs[i] || { name: 'iPhone / iPad', volume: 1, session: null, relay: null });
+mado.onAirplayEvent((i, e) => {
+  const a = airAt(i);
+  if (e.event === 'client') a.name = e.name || a.name;
+  if (e.event === 'pin' && (e.pin || codeFor === i)) {
+    codeFor = e.pin ? i : -1;
     $('airCode').hidden = !e.pin;
     $('airCodeText').textContent = e.pin;
     clearTimeout(codeTimer);
     codeTimer = setTimeout(() => { $('airCode').hidden = true; }, 60000);
   }
-  if (e.event === 'video') { $('airCode').hidden = true; startAir(); }
-  if (e.event === 'volume') { airVolume = e.value; if (air) air.volume(e.value); }
-  if (e.event === 'end') endAir();
+  if (e.event === 'video') { if (codeFor === i) $('airCode').hidden = true; startAir(i); }
+  if (e.event === 'volume') { a.volume = e.value; if (a.session) a.session.volume(e.value); }
+  if (e.event === 'end') endAir(i);
 });
-let airVolume = 1;
-mado.onAirplayMedia((type, us, data) => { if (air) air.media(type, us, data); });
-function startAir() {
-  endAir();
-  air = new AirPlaySession();
-  air.volume(airVolume);
-  setStream(addTile('airplay', airName), air.stream);
+mado.onAirplayMedia((i, type, us, data) => { const a = airs[i]; if (a && a.session) a.session.media(type, us, data); });
+function startAir(i) {
+  endAir(i);
+  const a = airAt(i);
+  a.session = new AirPlaySession();
+  a.session.volume(a.volume);
+  setStream(addTile(`airplay-${i}`, a.name), a.session.stream);
   // pass it on, so televisions and other devices can watch it too
-  relay = new Mado.Sender({ url: hubUrl(`127.0.0.1:${state.port}`), token: state.token, name: airName, kind: 'local', stream: air.stream, onready: (m) => own.add(m.id) });
+  a.relay = new Mado.Sender({ url: hubUrl(`127.0.0.1:${state.port}`), token: state.token, name: a.name, kind: 'local', stream: a.session.stream, onready: (m) => own.add(m.id) });
 }
-function endAir() {
-  if (!air) return;
-  removeTile('airplay');
-  relay.stop();
-  relay = null;
-  air.close();
-  air = null;
+function endAir(i) {
+  const a = airAt(i);
+  if (!a.session) return;
+  removeTile(`airplay-${i}`);
+  a.relay.stop();
+  a.session.close();
+  a.relay = a.session = null;
 }
-$('airOn').onchange = $('airPin').onchange = () => mado.setAirplay({ enabled: $('airOn').checked, pin: $('airPin').checked });
+$('airOn').onchange = $('airPin').onchange = $('airCount').onchange = () => mado.setAirplay({ enabled: $('airOn').checked, pin: $('airPin').checked, count: $('airCount').value });
 
 // ---- sending this PC's screen ----
 let sharing = null;
@@ -369,11 +374,13 @@ async function render(s) {
   $('addresses').replaceChildren(...s.addresses.map((a) => new Option(`${a.name}（${a.address}）`, a.address, false, a.address === address)));
   const a = s.airplay;
   const mac = s.platform === 'darwin';
+  if (!$('airCount').options.length) $('airCount').append(...Array.from({ length: a.max }, (_, i) => new Option(`${i + 1}台`, i + 1)));
+  $('airCount').value = a.names.length;
   $('airOn').checked = a.enabled; $('airPin').checked = a.pin;
-  $('airOn').parentElement.hidden = $('airPin').parentElement.hidden = $('airState').hidden = a.state === 'unavailable';
+  $('airOn').parentElement.hidden = $('airPin').parentElement.hidden = $('airCountField').hidden = $('airState').hidden = a.state === 'unavailable';
   $('appleText').textContent = a.state === 'unavailable' && mac
     ? 'Macに元からある機能で受け取れます。「システム設定 → 一般 → AirDropとContinuity」で「AirPlayレシーバー」をオンにして、iPhoneの「画面ミラーリング」からこのMacを選びます。'
-    : `コントロールセンターの「画面ミラーリング」で「${s.name}」を選びます。`;
+    : `コントロールセンターの「画面ミラーリング」で「${s.name}」を選びます。${a.names.length > 1 ? `2台目からは、別の名前（${a.names.slice(1).map((n) => `「${n}」`).join('')}）を選ぶと同時に映せます。` : ''}`;
   $('airState').textContent = a.state === 'error' ? `受け取りの準備に失敗しました。オフにしてから、もう一度オンにしてください。${a.detail}` : (AIR_STATE[a.state] || '');
   const url = address ? `http://${address}:${s.port}/#${s.pin}` : '';
   if (url !== qrFor) { qrFor = url; $('qr').hidden = !url; if (url) $('qr').src = await mado.qr(url); }

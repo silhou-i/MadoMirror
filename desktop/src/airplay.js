@@ -26,7 +26,7 @@ class AirPlay extends EventEmitter {
       if (p !== this.proc) return;
       if (type === 'J') {
         const e = JSON.parse(data.toString('utf8'));
-        if (e.event === 'ready') this.set('ready');
+        if (e.event === 'ready') { this.port = e.port; this.set('ready'); }
         this.emit('event', e);
       } else this.emit('media', type, us, data);
     });
@@ -54,4 +54,34 @@ class AirPlay extends EventEmitter {
   set(state, detail = '') { this.state = state; this.detail = detail; this.emit('state', state, detail); }
 }
 
-module.exports = { AirPlay };
+// An iPhone or iPad takes a whole receiver to itself, so there is one for each that may mirror at the same time.
+// Each has its own name in the phone's list, and its own address and key, or the phone would take them for one.
+const MAX_RECEIVERS = 4;
+class Receivers extends EventEmitter {
+  constructor({ exe, keyFile, mac }) { super(); Object.assign(this, { exe, keyFile, mac, list: [] }); }
+
+  static names(name, count) { return Array.from({ length: count }, (_, i) => (i ? `${name} ${i + 1}` : name)); }
+
+  start({ name, pin, count }) {
+    this.stop();
+    this.list = Receivers.names(name, count).map((n, i) => {
+      const a = new AirPlay({ exe: this.exe, keyFile: i ? this.keyFile.replace(/(\.\w+)?$/, `-${i + 1}$1`) : this.keyFile, mac: this.address(i) });
+      a.on('event', (e) => this.emit('event', i, e));
+      a.on('media', (...m) => this.emit('media', i, ...m));
+      a.on('state', () => this.emit('state'));
+      a.start({ name: n, pin });
+      return a;
+    });
+    this.emit('state');
+  }
+  address(i) { const b = this.mac.split(':'); b[5] = ((parseInt(b[5], 16) + i) & 255).toString(16).padStart(2, '0'); return b.join(':'); }
+
+  stop() { for (const a of this.list) a.stop(); this.list = []; }
+
+  // the one that needs attention first
+  get state() { return ['unavailable', 'error', 'starting', 'ready'].find((s) => this.list.some((a) => a.state === s)) || 'off'; }
+  get detail() { return (this.list.find((a) => a.state === 'error') || {}).detail || ''; }
+  get ports() { return this.list.map((a) => a.port || 0); }
+}
+
+module.exports = { AirPlay, Receivers, MAX_RECEIVERS };

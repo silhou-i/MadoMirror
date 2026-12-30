@@ -63,7 +63,7 @@ def timing():
 threading.Thread(target=timing, daemon=True).start()
 
 url = f'rtsp://{host}/1234'
-rtsp('SETUP', url, plistlib.dumps({'deviceID': 'AA:BB:CC:DD:EE:FF', 'model': 'iPhone15,2', 'name': 'テストの iPhone', 'ekey': ekey, 'eiv': eiv,
+rtsp('SETUP', url, plistlib.dumps({'deviceID': 'AA:BB:CC:DD:EE:FF', 'model': 'iPhone15,2', 'name': os.environ.get('PHONE_NAME', 'テストの iPhone'), 'ekey': ekey, 'eiv': eiv,
     'timingProtocol': 'NTP', 'timingPort': ts.getsockname()[1]}, fmt=plistlib.FMT_BINARY))
 sid = 1234567890123
 v = plistlib.loads(rtsp('SETUP', url, plistlib.dumps({'streams': [{'type': 110, 'streamConnectionID': sid}]}, fmt=plistlib.FMT_BINARY)))

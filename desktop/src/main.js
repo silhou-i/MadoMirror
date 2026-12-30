@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const QRCode = require('qrcode');
 const { Bonjour } = require('bonjour-service');
 const { Hub } = require('./hub');
-const { AirPlay } = require('./airplay');
+const { Receivers, MAX_RECEIVERS } = require('./airplay');
 const { Popouts } = require('./popouts');
 const { Input } = require('./input');
 const { lanAddresses, localHost } = require('./net');
@@ -40,7 +40,7 @@ function loadSettings() {
   let s = {};
   try { s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { /* first start */ }
   const mac = [2, ...crypto.randomBytes(5)].map((b) => b.toString(16).padStart(2, '0')).join(':');
-  settings = { id: crypto.randomUUID(), name: os.hostname().replace(/\.local$/, '') || 'パソコン', pin: newPin(), mac, airplay: true, airplayPin: false, ...s };
+  settings = { id: crypto.randomUUID(), name: os.hostname().replace(/\.local$/, '') || 'パソコン', pin: newPin(), mac, airplay: true, airplayPin: false, airplayCount: 2, ...s };
   saveSettings();
 }
 function saveSettings() {
@@ -57,9 +57,9 @@ async function start() {
   hub.on('change', pushState);
   startDiscovery();
 
-  airplay = new AirPlay({ exe: res('airplay', process.platform === 'win32' ? 'airplay-helper.exe' : 'airplay-helper'), keyFile: path.join(app.getPath('userData'), 'airplay.pem'), mac: settings.mac });
-  airplay.on('event', (e) => toUi('airplay-event', e));
-  airplay.on('media', (type, us, data) => toUi('airplay-media', type, us, data));
+  airplay = new Receivers({ exe: res('airplay', process.platform === 'win32' ? 'airplay-helper.exe' : 'airplay-helper'), keyFile: path.join(app.getPath('userData'), 'airplay.pem'), mac: settings.mac });
+  airplay.on('event', (i, e) => toUi('airplay-event', i, e));
+  airplay.on('media', (i, type, us, data) => toUi('airplay-media', i, type, us, data));
   airplay.on('state', pushState);
 
   input = new Input({ exe: res('input', 'input-helper.exe'), getRect: sharedRect, paste: pasteText, onfail: (why) => toUi('control-lost', why), onstate: (s) => toUi('control-state', s) });
@@ -108,15 +108,18 @@ function state() {
   return {
     name: settings.name, pin: settings.pin, port: hub.port, token: hub.token, platform: process.platform, addresses: lanAddresses(),
     peers: [...peers.values()], viewers: hub.viewers(), apk: hub.hasApk(),
-    airplay: { enabled: settings.airplay, pin: settings.airplayPin, state: airplay.state, detail: airplay.detail || '' },
+    airplay: { enabled: settings.airplay, pin: settings.airplayPin, state: airplay.state, detail: airplay.detail, names: Receivers.names(settings.name, receivers()), max: MAX_RECEIVERS, ports: airplay.ports },
   };
 }
 let pending = null;
 function pushState() { if (!pending) pending = setTimeout(() => { pending = null; toUi('state', state()); }, 50); }
 
+const receivers = () => Math.max(1, Math.min(MAX_RECEIVERS, Math.floor(Number(settings.airplayCount)) || 1));
+const airplayFits = () => fs.existsSync(airplay.exe); // Macs use their own receiver
 function applyAirplay() {
-  if (settings.airplay) airplay.start({ name: settings.name, pin: settings.airplayPin });
-  else airplay.stop();
+  hub.airNames = settings.airplay && airplayFits() ? Receivers.names(settings.name, receivers()) : [];
+  if (settings.airplay || !airplayFits()) airplay.start({ name: settings.name, pin: settings.airplayPin, count: receivers() });
+  else { airplay.stop(); pushState(); }
 }
 
 function handle(channel, fn) {
@@ -133,8 +136,9 @@ handle('new-pin', () => { settings.pin = newPin(); saveSettings(); hub.setPin(se
 handle('set-airplay', (o) => {
   settings.airplay = !!o.enabled;
   settings.airplayPin = !!o.pin;
+  settings.airplayCount = Number(o.count);
+  settings.airplayCount = receivers();
   saveSettings();
-  airplay.quickExits = 0;
   applyAirplay();
 });
 handle('screens', async () => {

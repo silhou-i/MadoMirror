@@ -64,3 +64,4 @@ body.full aside, body.full header, body.full .tile:not(.big) { display: none; }
 body.full main { grid-template-rows: 1fr; }
 body.full #stage { padding: 0; grid-template-columns: 1fr !important; }
 body.full .tile { border-radius: 0; }
+#airCount { width: auto; padding: 3px 8px; }

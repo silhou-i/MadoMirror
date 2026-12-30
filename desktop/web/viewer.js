@@ -156,6 +156,8 @@
 
   fetch('/info').then(function (r) { return r.json(); }).then(function (info) {
     pcHost = info.host || '';
+    var more = (info.airNames || []).slice(1);
+    if (more.length) { $('airMore').textContent = 'ほかのiPhoneやiPadが先に使っているときは、' + more.map(function (n) { return '「' + n + '」'; }).join('') + 'を選ぶと同時に映せます。'; $('airMore').hidden = false; }
     if (isAndroid) {
       $('sendAndroid').hidden = !info.apk;
       $('openApp').onclick = function () {

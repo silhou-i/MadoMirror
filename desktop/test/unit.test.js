@@ -6,6 +6,7 @@ const http = require('http');
 const WebSocket = require('ws');
 const { Hub } = require('../src/hub');
 const { commands, lines } = require('../src/input');
+const { Receivers } = require('../src/airplay');
 const { FrameParser } = require('../src/frames');
 const { lanAddresses, localHost } = require('../src/net');
 
@@ -105,4 +106,9 @@ test('文字に改行や命令が混ざっても、1行の命令になる', () =
   assert.equal(lines.win32(['t', 'aあ']), 't 00613042');
   assert.ok(!lines.linux(c).includes('\n'));
   assert.equal(lines.win32(['k', 'copy']), 'k 1 67');
+});
+test('受け取り口ごとに、名前とアドレスが違う', () => {
+  assert.deepEqual(Receivers.names('PC', 3), ['PC', 'PC 2', 'PC 3']);
+  const r = new Receivers({ exe: '', keyFile: 'airplay.pem', mac: '02:11:22:33:44:ff' });
+  assert.deepEqual([r.address(0), r.address(1)], ['02:11:22:33:44:ff', '02:11:22:33:44:00']);
 });

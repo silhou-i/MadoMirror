@@ -23,7 +23,6 @@ let app;
   app.process().stderr.on('data', (d) => { if (process.env.DEBUG_UI ? !/dbus/.test(d) : /Uncaught|TypeError|ReferenceError/.test(d)) console.log(String(d)); });
   await app.evaluate(({ app: a }, d) => a.setPath('videos', d), dir);
   const ui = await app.firstWindow();
-  if (process.env.DEBUG_UI) setInterval(async () => console.log(await ui.evaluate('JSON.stringify([!!air, air&&air.codec, air&&air.frames, air&&air.decoder&&air.decoder.state, air&&air.writer.desiredSize, tiles.size, document.querySelector(".tile video")?.readyState])').catch(() => '')), 1000).unref();
   ui.on('pageerror', (e) => check('画面のエラー', false, e.message));
   ui.on('console', (m) => { if (m.type() === 'error') console.log('console:', m.text()); });
   await ui.waitForFunction(() => /^\d{6}$/.test(document.querySelector('#pin').textContent));
@@ -48,7 +47,7 @@ let app;
 
   if (only.includes('air')) {
   // 1. iPhone (AirPlay) -> app -> browser
-  const port = findPort(app.process().pid);
+  const port = await ui.evaluate(async () => (await mado.state()).airplay.ports[0]);
   const phone = spawn('python3', [path.join(root, '../airplay/test/fake_iphone.py'), '127.0.0.1', port, `${dir}/t.h264`, `${dir}/t.eld`, `${dir}/playfair.so`, '16'], { stdio: ['ignore', 'ignore', 'inherit'] });
   await ui.waitForFunction(() => document.querySelector('.tile video')?.videoWidth > 0, null, { timeout: 8000 });
   const f1 = await frames(ui, '.tile video');
@@ -128,14 +127,3 @@ let app;
   console.log(bad ? `${bad}件失敗` : '全部通りました');
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.log('FAIL', e.stack.slice(0, 1500)); if (app) app.process().kill('SIGKILL'); process.exit(1); });
-
-function findPort(pid) {
-  const kids = execFileSync('pgrep', ['-P', String(pid), '-f', 'airplay-helper']).toString().trim();
-  const mine = fs.readdirSync(`/proc/${kids}/fd`).map((f) => { try { return fs.readlinkSync(`/proc/${kids}/fd/${f}`); } catch { return ''; } });
-  const ports = fs.readFileSync('/proc/net/tcp', 'utf8').split('\n').map((l) => l.trim().split(/\s+/))
-    .filter((c) => c[3] === '0A' && mine.includes(`socket:[${c[9]}]`)).map((c) => parseInt(c[1].split(':')[1], 16)).filter((p) => p !== Number(PORT));
-  // Playwright's own debugging port is inherited by the helper too; only AirPlay answers RTSP
-  return ports.find((p) => {
-    try { return execFileSync('python3', ['-c', `import socket;s=socket.create_connection(("127.0.0.1",${p}),2);s.settimeout(2);s.sendall(b"GET /info RTSP/1.0\\r\\nCSeq: 1\\r\\n\\r\\n");print(s.recv(20))`]).includes('RTSP'); } catch { return false; }
-  });
-}

@@ -62,7 +62,7 @@ class Hub extends EventEmitter {
     try { p = decodeURIComponent(req.url.split(/[?#]/)[0]); } catch { res.writeHead(400).end(); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     if (p === '/info') {
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ app: 'madomirror', id: this.id, name: this.name, host: this.host, apk: this.hasApk() }));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ app: 'madomirror', id: this.id, name: this.name, host: this.host, airNames: this.airNames || [], apk: this.hasApk() }));
       return;
     }
     let file;
