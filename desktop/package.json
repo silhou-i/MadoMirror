@@ -1,7 +1,7 @@
 {
   "name": "mado-mirror",
   "productName": "MadoMirror",
-  "version": "1.5.0",
+  "version": "1.0.0",
   "description": "スマホ・タブレット・パソコンの画面を同じWi-Fi内でミラーリングするソフト",
   "author": "MadoMirror",
   "homepage": "http://localhost:8765/",
