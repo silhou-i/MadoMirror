@@ -9,6 +9,7 @@
   var isApp = navigator.standalone === true;
   var video = $('video');
   var link = null, receiver = null, current = null, pin = '', pcHost = '', sources = [], choseList = false, idle = null, lock = null;
+  var light = false; // the viewer asked for a lighter picture
   var remote = null; // phones and tablets only
 
   function show(name) { ['join', 'home', 'watch'].forEach(function (p) { $(p).hidden = p !== name; }); }
@@ -86,6 +87,7 @@
       channel: function (c) { if (remote) remote.channel(c); },
       retry: function () { $('status').textContent = '映像を待っています…'; },
     });
+    receiver.light = light;
     wake();
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; }).catch(function () {});
   }
@@ -151,7 +153,7 @@
   if (isApp) $('full').hidden = true;
   if (isApple || isAndroid) {
     document.body.classList.add('mobile');
-    remote = new Mado.Remote({ list: $('back').onclick, sound: $('sound').onclick, full: $('watch').requestFullscreen && !isApp ? $('full').onclick : null });
+    remote = new Mado.Remote({ list: $('back').onclick, sound: $('sound').onclick, light: function (on) { light = on; if (receiver) receiver.setLight(on); }, full: $('watch').requestFullscreen && !isApp ? $('full').onclick : null });
   }
 
   fetch('/info').then(function (r) { return r.json(); }).then(function (info) {

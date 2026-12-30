@@ -42,6 +42,13 @@ const check = (name, ok, info = '') => { console.log(ok ? 'ok  ' : 'FAIL', name,
   await tv.goto(`http://127.0.0.1:${PORT}/#${pin}`);
   await tv.waitForFunction(() => document.querySelectorAll('#sources button').length === 3);
   check('ほかの端末からも3つとも選べる', true);
+  await tv.click('#sources button:has-text("Pixel")');
+  await tv.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
+  const tv2 = await (await b.newContext()).newPage();
+  await tv2.goto(`http://127.0.0.1:${PORT}/#${pin}`); await tv2.click('#sources button:has-text("Pixel")');
+  await tv2.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
+  check('PCと2台で見ても、スマホが圧縮するのは1回だけ', await android.evaluate(() => Object.keys(s.peers).length) === 1);
+  await tv2.close();
   await a;
   await ui.waitForFunction(() => document.querySelectorAll('.tile').length === 2);
   const g = await fps();
@@ -62,6 +69,15 @@ const check = (name, ok, info = '') => { console.log(ok ? 'ok  ' : 'FAIL', name,
   }));
   const views = await Promise.all(got.map((p) => p.evaluate(async () => { const v = document.querySelector('#video'), n = () => v.getVideoPlaybackQuality().totalVideoFrames, x = n(); await new Promise((r) => setTimeout(r, 2000)); return Math.round((n() - x) / 2); })));
   check('PCの画面を3台で同時に見る', views.every((x) => x > 10) && /3台/.test(await ui.textContent('#shareState')), `${views.join(' / ')}コマ/秒 ${await ui.textContent('#shareState')}`);
+
+  const out = () => ui.evaluate(() => Object.values(sharing.sender.peers).map((p) => { const e = p.video.getParameters().encodings[0]; return `${e.maxFramerate}/${e.scaleResolutionDownBy}`; }));
+  await got[0].click('#menuButton'); await got[0].click('label:has(#swLight)');
+  await got[0].waitForFunction((w) => document.querySelector('#video').videoWidth < w * 0.8, await got[1].evaluate(() => document.querySelector('#video').videoWidth), { timeout: 9000 });
+  const o = await out();
+  check('「軽くする」を入れた端末だけ軽くなる', o[0] === '30/1.5' && o[1] !== '30/1.5', o.join(' '));
+  await ui.evaluate(() => { const p = Object.values(sharing.sender.peers)[1]; p.pace.set(0, false); window.keep = setInterval(() => { p.far = true; }, 300); });
+  await ui.waitForFunction(() => Object.values(sharing.sender.peers)[1].video.getParameters().encodings[0].maxFramerate === 30, null, { timeout: 9000 });
+  check('追いつけない端末は自動で軽くなる', true, (await out()).join(' '));
 
   await ui.selectOption('#airCount', '1');
   await ui.waitForFunction(async () => (await mado.state()).airplay.names.length === 1 && document.querySelector('#airState').textContent === '受け取れます');

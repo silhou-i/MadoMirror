@@ -9,6 +9,63 @@
     sharp: { hint: 'detail', bitrate: 20000000, prefer: 'maintain-resolution', start: 8000 },
   };
 
+  // What each viewer gets. Everyone starts at the top; a viewer that cannot keep up, or that this device cannot
+  // encode for in time, goes down on its own, and comes back up when things have been quiet for a while.
+  var LEVELS = {
+    smooth: [{ fps: 60, scale: 1, share: 1 }, { fps: 30, scale: 1, share: 0.6 }, { fps: 30, scale: 1.5, share: 0.35 }],
+    sharp: [{ fps: 60, scale: 1, share: 1 }, { fps: 30, scale: 1, share: 0.6 }, { fps: 15, scale: 1, share: 0.4 }],
+  };
+  var CHECK_MS = 2000;
+
+  function Pace(max) { this.max = max; this.level = 0; this.bad = 0; this.good = 0; this.patience = 10; this.skip = 1; this.since = 0; }
+  // one look every CHECK_MS; true when the level changed
+  Pace.prototype.note = function (bad) {
+    this.since++;
+    if (this.skip > 0) { this.skip--; return false; } // the figures still belong to the level before
+    if (bad) {
+      this.good = 0;
+      if (++this.bad < 2 || this.level >= this.max) return false;
+      if (this.raised && this.since < 8) this.patience = Math.min(this.patience * 2, 160); // going up was a mistake: wait longer next time
+      this.set(this.level + 1, false);
+      return true;
+    }
+    this.bad = 0;
+    if (!this.level || ++this.good < this.patience) return false;
+    this.set(this.level - 1, true);
+    return true;
+  };
+  Pace.prototype.set = function (level, raised) { this.level = level; this.raised = raised; this.bad = this.good = this.since = 0; this.skip = 1; };
+
+  function pick(report, type) {
+    var found = null;
+    report.forEach(function (s) { if (s.type === type && (s.kind || s.mediaType) === 'video') found = s; });
+    return found;
+  }
+  // the change of some counters since the last look
+  function change(s, last, keys) {
+    var d = {}, ok = !!last && last.id === s.id;
+    keys.forEach(function (k) { d[k] = ok ? (s[k] || 0) - (last[k] || 0) : 0; });
+    d.ms = ok ? s.timestamp - last.timestamp : 0;
+    return d;
+  }
+  // is making the picture too much for this device, or carrying it too much for the network?
+  function sendingBad(s, last, source) {
+    var d = change(s, last, ['framesEncoded', 'totalEncodeTime']);
+    if (!d.ms) return false;
+    if (s.qualityLimitationReason === 'cpu') return true;
+    if (s.qualityLimitationReason === 'bandwidth' && s.targetBitrate && s.targetBitrate < 2000000) return true;
+    if (d.framesEncoded < 20) return false; // a still screen sends next to nothing
+    var fps = d.framesEncoded * 1000 / d.ms;
+    return d.totalEncodeTime * 1000 / d.framesEncoded > 1500 / fps || (!!source && source.framesPerSecond > 20 && fps < 25 && fps < source.framesPerSecond * 0.6);
+  }
+  function watchingBad(s, last) {
+    var d = change(s, last, ['framesReceived', 'framesDropped', 'framesDecoded', 'totalDecodeTime', 'jitterBufferDelay', 'jitterBufferEmittedCount']);
+    if (!d.ms || d.framesReceived < 20) return false;
+    return d.framesDropped > d.framesReceived * 0.15
+      || (d.framesDecoded > 0 && d.totalDecodeTime / d.framesDecoded > 1.2 * d.ms / 1000 / d.framesReceived)
+      || (d.jitterBufferEmittedCount > 0 && d.jitterBufferDelay / d.jitterBufferEmittedCount > 0.15);
+  }
+
   function mungeSdp(sdp, startKbps) {
     var opus = /a=rtpmap:(\d+) opus\/48000/i.exec(sdp);
     if (opus) sdp = sdp.replace(new RegExp('a=fmtp:' + opus[1] + ' [^\\r\\n]*'), function (line) {
@@ -51,6 +108,7 @@
     var self = this;
     this.stream = opts.stream;
     this.quality = QUALITY[opts.quality] || QUALITY.smooth;
+    this.levels = LEVELS[opts.quality] || LEVELS.smooth;
     this.peers = {};
     this.stream.getVideoTracks().forEach(function (t) { if ('contentHint' in t) t.contentHint = self.quality.hint; });
     this.link = new Link(opts.url, { pin: opts.pin, token: opts.token, name: opts.name, kind: opts.kind }, {
@@ -65,25 +123,25 @@
     this.oncontrol = opts.oncontrol; // set when viewers may be allowed to work this computer
     this.onask = opts.onask; // a viewer without permission asks for it
     this.control = opts.control || { allowed: false };
+    this.timer = setInterval(function () { self.check(); }, CHECK_MS);
   }
   Sender.prototype.join = function (viewer, name) {
     var self = this;
     this.drop(viewer);
     var pc = new RTCPeerConnection(ICE);
-    var peer = this.peers[viewer] = { pc: pc, queue: [] };
+    var peer = this.peers[viewer] = { pc: pc, queue: [], pace: new Pace(this.levels.length - 1) };
     pc.onicecandidate = function (e) { if (e.candidate) self.link.send({ type: 'signal', to: viewer, data: { candidate: e.candidate } }); };
     pc.onconnectionstatechange = function () { if (pc.connectionState === 'failed' && self.peers[viewer] === peer) self.drop(viewer); };
     this.stream.getTracks().forEach(function (track) {
       var tr = pc.addTransceiver(track, { direction: 'sendonly', streams: [self.stream] });
       if (track.kind !== 'video') { peer.audio = tr.sender; return; }
       preferH264(tr);
+      peer.video = tr.sender;
       var p = tr.sender.getParameters();
       p.degradationPreference = self.quality.prefer;
       if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-      p.encodings[0].maxBitrate = self.quality.bitrate;
-      p.encodings[0].maxFramerate = 60;
       p.encodings[0].networkPriority = 'high';
-      tr.sender.setParameters(p).catch(function () {});
+      tr.sender.setParameters(p).then(function () { self.tune(peer); }).catch(function () {});
     });
     if (this.oncontrol) {
       var dc = peer.dc = pc.createDataChannel('control');
@@ -104,11 +162,48 @@
     }).then(function () {
       self.link.send({ type: 'signal', to: viewer, data: { sdp: pc.localDescription } });
     }).catch(function () { self.drop(viewer); });
+    this.changed();
+  };
+  Sender.prototype.changed = function () {
+    Object.keys(this.peers).forEach(function (v) { this.tune(this.peers[v]); }, this); // the network is shared out anew
     this.onviewers(Object.keys(this.peers).length);
+  };
+  // applies a viewer's level
+  Sender.prototype.tune = function (peer) {
+    if (!peer.video) return;
+    var l = this.levels[peer.light ? this.levels.length - 1 : peer.pace.level], n = Math.max(1, Object.keys(this.peers).length);
+    var rate = Math.round(this.quality.bitrate * Math.min(1, 2 / n) * l.share);
+    var p = peer.video.getParameters();
+    if (!p.encodings || !p.encodings.length) return;
+    var e = p.encodings[0];
+    if (e.maxFramerate === l.fps && e.scaleResolutionDownBy === l.scale && e.maxBitrate === rate) return;
+    e.maxFramerate = l.fps; e.scaleResolutionDownBy = l.scale; e.maxBitrate = rate;
+    peer.video.setParameters(p).catch(function () {});
+  };
+  Sender.prototype.check = function () {
+    var self = this;
+    Object.keys(this.peers).forEach(function (v) {
+      var peer = self.peers[v];
+      if (!peer.video || peer.pc.connectionState !== 'connected') return;
+      peer.pc.getStats().then(function (r) {
+        if (self.peers[v] !== peer) return;
+        var s = pick(r, 'outbound-rtp');
+        if (!s) return;
+        var bad = sendingBad(s, peer.last, pick(r, 'media-source')) || !!peer.far;
+        peer.last = s;
+        peer.far = false; // said again with the next report, if it still holds
+        if (peer.pace.note(bad)) self.tune(peer);
+      }).catch(function () {});
+    });
   };
   Sender.prototype.signal = function (from, data) {
     var peer = this.peers[from];
     if (!peer || !data) return;
+    if (data.load) {
+      if (data.load.bad) peer.far = true;
+      if (!!data.load.light !== !!peer.light) { peer.light = !!data.load.light; this.tune(peer); }
+      return;
+    }
     if (data.sdp) {
       peer.pc.setRemoteDescription({ type: 'answer', sdp: mungeSdp(data.sdp.sdp, this.quality.start) }).then(function () {
         peer.queue.splice(0).forEach(function (c) { peer.pc.addIceCandidate(c).catch(function () {}); });
@@ -123,7 +218,7 @@
     if (this.peers[viewer].dc) this.oncontrol({ t: 'release' }); // it may have left in the middle of a drag
     this.peers[viewer].pc.close();
     delete this.peers[viewer];
-    this.onviewers(Object.keys(this.peers).length);
+    this.changed();
   };
   // swaps the sound for everyone watching, without a break in the picture
   Sender.prototype.replaceAudio = function (track) {
@@ -137,7 +232,7 @@
     Object.keys(this.peers).forEach(function (v) { var dc = this.peers[v].dc; if (dc && dc.readyState === 'open') dc.send(JSON.stringify(state)); }, this);
   };
   Sender.prototype.dropAll = function () { Object.keys(this.peers).forEach(this.drop, this); };
-  Sender.prototype.stop = function () { this.dropAll(); this.link.send({ type: 'unpublish' }); this.link.close(); };
+  Sender.prototype.stop = function () { clearInterval(this.timer); this.dropAll(); this.link.send({ type: 'unpublish' }); this.link.close(); };
 
   // Nearly every phone, television and PC decodes H.264 in hardware, which keeps the delay low.
   function preferH264(tr) {
@@ -148,7 +243,21 @@
   }
 
   // Receives one source over an open Link. The owner passes 'signal' messages from that source in.
-  function Receiver(link, source, on) { this.link = link; this.source = source; this.on = on; this.stopped = false; this.start(); }
+  function Receiver(link, source, on) { this.link = link; this.source = source; this.on = on; this.stopped = false; this.light = false; var self = this; this.checks = setInterval(function () { self.check(); }, CHECK_MS); this.start(); }
+  // tells the sender when this device cannot keep up
+  Receiver.prototype.check = function () {
+    var self = this, pc = this.pc;
+    if (!pc || pc.connectionState !== 'connected' || !pc.getStats) return;
+    if (typeof document !== 'undefined' && document.hidden) { this.last = null; return; } // a hidden page skips pictures on purpose
+    pc.getStats().then(function (r) {
+      var s = pc === self.pc && pick(r, 'inbound-rtp');
+      if (!s) return;
+      if (watchingBad(s, self.last)) self.load(true);
+      self.last = s;
+    }).catch(function () {});
+  };
+  Receiver.prototype.load = function (bad) { this.link.send({ type: 'signal', to: this.source, data: { load: { bad: bad, light: this.light } } }); };
+  Receiver.prototype.setLight = function (on) { this.light = on; if (this.pc) this.load(false); };
   Receiver.prototype.start = function () {
     clearTimeout(this.timer);
     if (this.pc) this.pc.close();
@@ -178,7 +287,7 @@
       pc.ondatachannel = function (e) { if (pc === self.pc && self.on.channel) self.on.channel(e.channel); };
       pc.onconnectionstatechange = function () {
         if (pc !== self.pc) return;
-        if (pc.connectionState === 'connected') { clearTimeout(self.timer); if (self.on.connected) self.on.connected(); }
+        if (pc.connectionState === 'connected') { clearTimeout(self.timer); if (self.light) self.load(false); if (self.on.connected) self.on.connected(); }
         if (pc.connectionState === 'failed') self.later(200);
         if (pc.connectionState === 'disconnected') self.later(3000);
       };
@@ -195,11 +304,12 @@
   };
   Receiver.prototype.stop = function () {
     this.stopped = true;
+    clearInterval(this.checks);
     clearTimeout(this.timer);
     if (this.pc) this.pc.close();
     this.pc = null;
     this.link.send({ type: 'unwatch', source: this.source });
   };
 
-  global.Mado = { Link: Link, Sender: Sender, Receiver: Receiver, mungeSdp: mungeSdp };
+  global.Mado = { Link: Link, Sender: Sender, Receiver: Receiver, mungeSdp: mungeSdp, Pace: Pace };
 })(typeof window === 'undefined' ? module.exports : window);

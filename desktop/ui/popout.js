@@ -19,6 +19,7 @@ function openPopout(t) {
   const p = { id: String(++popoutCount), tile: t, name: t.name, borderless: false, view: null, state: {} };
   popouts.set(p.id, p);
   showPopout(p);
+  limitPhones();
 }
 
 function showPopout(p) {
@@ -47,7 +48,7 @@ function showPopout(p) {
   waiting(p);
   popState(p);
   pointer(p, view, doc, video);
-  view.addEventListener('pagehide', () => { if (p.view === view) popouts.delete(p.id); });
+  view.addEventListener('pagehide', () => { if (p.view === view) { popouts.delete(p.id); limitPhones(); } });
   if (old) { // the old window goes away once the new one has a picture to show
     const done = () => { clearTimeout(timer); video.removeEventListener('playing', done); if (!old.closed) old.close(); };
     const timer = setTimeout(done, 600);

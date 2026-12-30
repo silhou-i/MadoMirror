@@ -115,7 +115,8 @@ class Hub extends EventEmitter {
         clearTimeout(late);
         me = { id: crypto.randomUUID(), ws, local: r === 'local', name: text(m.name, '名前なし'), kind: text(m.kind, 'other'), source: null, watching: new Set() };
         this.clients.set(me.id, me);
-        send(ws, { type: 'welcome', id: me.id, hub: this.name, sources: this.sources() });
+        send(ws, { type: 'welcome', id: me.id, hub: this.name, sources: this.sources(me) });
+        if (me.local && me.kind === 'host') this.broadcast();
         this.emit('change');
         return;
       }
@@ -127,6 +128,7 @@ class Hub extends EventEmitter {
       this.clients.delete(me.id);
       for (const s of me.watching) this.sendTo(s, { type: 'leave', viewer: me.id });
       if (me.source) this.dropSource(me);
+      if (me.local && me.kind === 'host') this.broadcast();
       this.emit('change');
     });
   }
@@ -140,7 +142,7 @@ class Hub extends EventEmitter {
       if (me.source) this.dropSource(me);
     } else if (m.type === 'watch') {
       const src = this.clients.get(m.source);
-      if (!src || !src.source || src === me) { send(me.ws, { type: 'gone', source: m.source }); return; }
+      if (!src || !src.source || src === me || this.hidden(src, me)) { send(me.ws, { type: 'gone', source: m.source }); return; }
       me.watching.add(src.id);
       send(src.ws, { type: 'join', viewer: me.id, name: me.name });
     } else if (m.type === 'unwatch') {
@@ -159,12 +161,17 @@ class Hub extends EventEmitter {
     this.broadcast();
   }
 
-  sources() {
-    return [...this.clients.values()].filter((c) => c.source).map((c) => ({ id: c.id, name: c.source.name, kind: c.source.kind }));
+  // A phone should compress its picture once, not once for every viewer: only this PC watches it, and passes it on.
+  hidden(src, viewer) {
+    return src.source.kind === 'android' && !viewer.local && [...this.clients.values()].some((c) => c.local && c.kind === 'host');
+  }
+
+  sources(viewer) {
+    return [...this.clients.values()].filter((c) => c.source && !this.hidden(c, viewer)).map((c) => ({ id: c.id, name: c.source.name, kind: c.source.kind }));
   }
 
   viewers() { return [...this.clients.values()].filter((c) => !c.local && c.watching.size).length; }
-  broadcast() { const m = { type: 'sources', sources: this.sources() }; for (const c of this.clients.values()) send(c.ws, m); }
+  broadcast() { for (const c of this.clients.values()) send(c.ws, { type: 'sources', sources: this.sources(c) }); }
   sendTo(id, m) { const c = this.clients.get(id); if (c) send(c.ws, m); }
 }
 

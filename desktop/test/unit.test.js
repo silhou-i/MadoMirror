@@ -122,3 +122,28 @@ test('別ウィンドウの中身の大きさが窓と違うときだけ、伝�
   assert.equal(await Popouts.prototype.matchSize(bad), true);
   assert.deepEqual(bad.set, [{ x: 5, y: 6, width: 457, height: 811 }, { x: 5, y: 6, width: 456, height: 810 }]);
 });
+test('重い端末は軽くし、落ち着いたら戻す。戻して失敗したら次は長く待つ', () => {
+  const { Pace } = require('../web/rtc.js').Mado;
+  const p = new Pace(2);
+  const run = (bad, most) => { for (let i = 1; i <= most; i++) if (p.note(bad)) return i; return 0; };
+  assert.equal(run(false, 50), 0);
+  assert.equal(run(true, 5), 2); assert.equal(p.level, 1);
+  assert.equal(run(true, 5), 3); assert.equal(p.level, 2);
+  assert.equal(run(true, 20), 0);
+  const first = run(false, 50); assert.equal(p.level, 1);
+  run(true, 5); assert.equal(p.level, 2);
+  assert.ok(run(false, 100) > first);
+});
+test('スマホの画面は、このPCだけが直接見る', async (t) => {
+  const h = await hub(t);
+  const join = (hello) => new Promise((r) => { const ws = new (require('ws'))(`ws://127.0.0.1:${h.port}/ws`), got = []; ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', ...hello }))); ws.on('message', (d) => { got.push(JSON.parse(d)); if (got.length === 1) r({ ws, got, id: got[0].id, send: (m) => ws.send(JSON.stringify(m)) }); }); });
+  const wait = () => new Promise((r) => setTimeout(r, 80));
+  const last = (c) => c.got.filter((m) => m.sources).at(-1).sources.map((s) => s.name);
+  const phone = await join({ pin: '123456', name: 'スマホ', kind: 'android' }), tv = await join({ pin: '123456', name: 'テレビ', kind: 'viewer' });
+  phone.send({ type: 'publish', name: 'スマホ', kind: 'android' }); await wait();
+  assert.deepEqual(last(tv), ['スマホ']); // no window here to pass it on
+  const pc = await join({ token: h.token, name: 'PC', kind: 'host' }); await wait();
+  assert.deepEqual(last(pc), ['スマホ']); assert.deepEqual(last(tv), []);
+  tv.send({ type: 'watch', source: phone.id }); await wait();
+  assert.equal(tv.got.at(-1).type, 'gone'); assert.ok(!phone.got.some((m) => m.type === 'join'));
+});

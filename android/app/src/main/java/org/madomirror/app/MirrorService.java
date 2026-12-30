@@ -42,6 +42,7 @@ import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RtpCapabilities;
 import org.webrtc.RtpParameters;
+import org.webrtc.RtpSender;
 import org.webrtc.RtpTransceiver;
 import org.webrtc.ScreenCapturerAndroid;
 import org.webrtc.SdpObserver;
@@ -278,6 +279,7 @@ public class MirrorService extends Service {
     private void signal(String from, JSONObject d) throws JSONException {
         Peer peer = peers.get(from);
         if (peer == null) return;
+        if (d.has("limit")) { limit(peer, d.getJSONObject("limit")); return; }
         if (d.has("sdp")) {
             peer.pc.setRemoteDescription(new Sdp() {
                 @Override public void onSetSuccess() {
@@ -293,6 +295,18 @@ public class MirrorService extends Service {
             JSONObject x = d.getJSONObject("candidate");
             IceCandidate c = new IceCandidate(x.optString("sdpMid"), x.optInt("sdpMLineIndex"), x.getString("candidate"));
             if (peer.answered) peer.pc.addIceCandidate(c); else peer.early.add(c);
+        }
+    }
+
+    // the PC shows several devices at once and asks for less, or for everything again
+    private void limit(Peer peer, JSONObject l) {
+        int fps = Math.max(10, Math.min(FPS, l.optInt("fps", FPS)));
+        int bps = Math.max(1_000_000, Math.min(MAX_BPS, l.optInt("kbps", MAX_BPS / 1000) * 1000));
+        for (RtpSender s : peer.pc.getSenders()) {
+            if (s.track() == null || !"video".equals(s.track().kind())) continue;
+            RtpParameters p = s.getParameters();
+            for (RtpParameters.Encoding e : p.encodings) { e.maxBitrateBps = bps; e.maxFramerate = fps; }
+            s.setParameters(p);
         }
     }
 

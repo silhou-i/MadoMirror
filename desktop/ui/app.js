@@ -38,6 +38,7 @@ function removeTile(id) {
   tiles.delete(id);
   if (t.rec) stopRec(t);
   if (t.receiver) t.receiver.stop();
+  if (t.relay) t.relay.stop();
   if (t.el.classList.contains('big')) big(null);
   t.video.srcObject = null;
   tileGone(t);
@@ -46,6 +47,7 @@ function removeTile(id) {
 }
 // as many columns as make the pictures largest
 function layout() {
+  limitPhones();
   const n = tiles.size;
   $('empty').hidden = n > 0;
   mado.keepAwake(n > 0 || !!sharing);
@@ -121,9 +123,27 @@ function sync(sources) {
   for (const s of sources) {
     if (own.has(s.id) || s.kind === 'local' || tiles.has(s.id)) continue;
     const t = addTile(s.id, s.name);
-    t.receiver = new Mado.Receiver(link, s.id, { stream: (x) => setStream(t, x), retry: () => { t.el.querySelector('.wait').hidden = false; }, connected: () => {} });
+    t.phone = s.kind === 'android';
+    t.receiver = new Mado.Receiver(link, s.id, { stream: (x) => { if (t.phone && t.video.srcObject !== x) passOn(t, x); setStream(t, x); }, retry: () => { t.el.querySelector('.wait').hidden = false; }, connected: () => { t.limit = ''; limitPhones(); } });
   }
   for (const id of [...tiles.keys()]) if (!isAir(id) && !sources.some((s) => s.id === id)) removeTile(id);
+}
+
+// other devices watch a phone through this PC, so that the phone has only one picture to compress
+function passOn(t, stream) {
+  if (t.relay) t.relay.stop();
+  t.relay = new Mado.Sender({ url: hubUrl(`127.0.0.1:${state.port}`), token: state.token, name: t.name, kind: 'local', stream, onready: (m) => own.add(m.id) });
+}
+// Side by side the pictures are small, so phones may do with fewer frames; one shown large or alone gets them all.
+function limitPhones() {
+  for (const t of tiles.values()) {
+    if (!t.phone || !t.receiver) continue;
+    const less = tiles.size > 1 && !t.el.classList.contains('big') && ![...popouts.values()].some((p) => p.tile === t);
+    const limit = less ? { fps: 30, kbps: 5000 } : { fps: 60, kbps: 10000 };
+    if (t.limit === limit.fps) continue;
+    t.limit = limit.fps;
+    link.send({ type: 'signal', to: t.id, data: { limit } });
+  }
 }
 
 // ---- iPhone / iPad / Mac ----

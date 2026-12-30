@@ -58,6 +58,7 @@
     $('miDouble').onclick = function () { setDouble(!double); if (double) { open(false); say('次のタップがダブルクリックになります。'); } };
     $('miReset').onclick = function () { view.reset(); open(false); };
     $('miSound').onclick = function () { act.sound(); };
+    $('swLight').onchange = function () { act.light(this.checked); open(false); say(this.checked ? '動きと細かさを下げて、軽くしました。' : '軽くするのをやめました。'); };
     $('miList').onclick = function () { act.list(); };
     if (act.full) $('miFull').onclick = function () { act.full(); open(false); }; else $('miFull').hidden = true;
     $('miKeys').onclick = function () { $('keys').hidden = false; open(false); $('typed').focus(); };
@@ -76,7 +77,8 @@
     var wide = null;
     function relayout() { var w = innerWidth > innerHeight; if (w !== wide) { wide = w; view.reset(); } else view.apply(); }
     addEventListener('resize', relayout);
-    video.addEventListener('resize', function () { view.reset(); });
+    var shape = 0; // the picture may get finer or coarser while watching; only a new shape starts the view over
+    video.addEventListener('resize', function () { var s = video.videoWidth / video.videoHeight; if (Math.abs(s / shape - 1) < 0.02) view.apply(); else view.reset(); shape = s; });
 
     this.channel = function (c) {
       channel = c;
