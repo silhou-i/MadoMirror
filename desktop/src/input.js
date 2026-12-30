@@ -53,14 +53,15 @@ const lines = {
 
 class Input {
   /** exe: the Windows helper. getRect: where the shared screen is now. paste: types text through the clipboard (Mac). */
-  constructor({ exe, getRect, paste, onfail }) { Object.assign(this, { exe, getRect, paste, onfail, down: false }); }
+  constructor({ exe, getRect, paste, onfail, onstate }) { Object.assign(this, { exe, getRect, paste, onfail, onstate, down: false }); }
 
   start() {
     this.stop();
     const [cmd, args] = process.platform === 'win32' ? [this.exe, []]
       : process.platform === 'darwin' ? ['/usr/bin/osascript', ['-l', 'JavaScript', '-e', fs.readFileSync(path.join(__dirname, 'input-mac.js'), 'utf8')]]
       : ['xdotool', ['-']];
-    const child = this.child = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    const child = this.child = spawn(cmd, args, { stdio: ['pipe', process.platform === 'win32' ? 'pipe' : 'ignore', 'ignore'], windowsHide: true });
+    if (child.stdout) child.stdout.on('data', (d) => { const w = String(d).trim().split(/\s+/).pop(); if (this.child === child && this.onstate) this.onstate(w); });
     child.stdin.on('error', () => {});
     let over = false;
     const gone = (e) => { if (over) return; over = true; if (this.child === child) { this.child = null; this.onfail(e && e.message ? e.message : '操作の部品が止まりました'); } };

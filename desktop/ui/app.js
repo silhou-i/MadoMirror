@@ -236,6 +236,7 @@ $('go').onclick = async (e) => {
     });
     stopShare();
     startShare(stream, host, v === 'self', pin, $('quality').value, control);
+    if (stream.getAudioTracks().length) { sharing.source = [picked.value, picked.parentElement.textContent]; followSpeakers(sharing); }
     if (control && $('withControl').checked) await setControl(true);
     $('picker').close();
   } catch (x) {
@@ -251,13 +252,14 @@ function startShare(stream, host, self, pin, quality, control) {
     url: hubUrl(host), token: self ? state.token : undefined, pin, name: state.name, kind: self ? 'local' : 'pc', stream, quality,
     onready: (m) => { if (self) own.add(m.id); count(0); },
     onviewers: count,
-    oncontrol: control ? (m) => mado.input(m) : undefined,
+    oncontrol: self ? (m) => mado.input(m) : undefined, control: controlState(false, control), onask: control ? askControl : undefined,
     ondown: () => say('接続が切れました。つなぎ直しています…'),
     ondenied: (r) => { stopShare(); toast(r === 'blocked' ? '番号を続けて間違えたので、1分待ってからやり直してください。' : '相手の番号が違います。相手のパソコンに出ている番号を確かめてください。'); },
   });
   stream.getVideoTracks()[0].onended = stopShare;
   $('stopShare').hidden = false;
   $('control').hidden = !control;
+  sharing.control = control;
   showControl(false);
   $('share').textContent = '送る画面を変える';
   count(0);
@@ -278,19 +280,81 @@ function stopShare() {
 }
 $('stopShare').onclick = stopShare;
 
+// ---- keeping the sound when the PC's speakers are switched ----
+// The sound is taken from the output that was in use when sharing began. After a switch that one falls silent,
+// so it is taken again from the new one.
+async function speakers() {
+  const out = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
+  const d = out.find((x) => x.deviceId === 'default') || out[0];
+  return d ? `${d.groupId}|${d.label}` : '';
+}
+async function followSpeakers(s) {
+  if (state.platform === 'darwin') return; // a Mac hands over the sound of the whole system, whatever plays it
+  s.speakers = await speakers();
+  s.stream.getAudioTracks()[0].onended = () => renewSound(s);
+}
+let taken = null;
+async function takeSoundAgain() { // called back by the main process
+  try { taken = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { max: 1 } }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); return ''; } catch (e) { return e.message; }
+}
+async function renewSound(s) {
+  if (s.renewing) { s.renewMore = true; return; }
+  s.renewing = true;
+  do {
+    s.renewMore = false;
+    for (let i = 0, done = false; i < 5 && !done && s === sharing; i++) {
+      await new Promise((r) => setTimeout(r, 600 * (i + 1))); // a new output takes a moment to be ready
+      if (s !== sharing) break;
+      taken = null;
+      await mado.soundAgain(...s.source).catch(() => {});
+      const fresh = taken;
+      taken = null;
+      const track = fresh && fresh.getAudioTracks()[0];
+      if (fresh) fresh.getVideoTracks().forEach((t) => t.stop());
+      if (!track) continue;
+      if (s !== sharing || track.readyState === 'ended') { track.stop(); continue; }
+      s.stream.getAudioTracks().forEach((t) => { t.onended = null; });
+      track.onended = () => renewSound(s);
+      await s.sender.replaceAudio(track);
+      done = true;
+    }
+  } while (s.renewMore && s === sharing);
+  s.renewing = false;
+}
+async function checkSpeakers() {
+  const s = sharing;
+  if (!s || s.speakers === undefined) return;
+  const now = await speakers();
+  if (s !== sharing || now === s.speakers) return;
+  s.speakers = now;
+  if (now) renewSound(s);
+}
+navigator.mediaDevices.addEventListener('devicechange', checkSpeakers);
+setInterval(checkSpeakers, 2000); // some switches come without an event
+
 // ---- letting phones work this PC ----
+// what the phones are told: can = this picture can be worked at all, blocked = why Windows is not taking it just now
+function controlState(allowed, can = sharing?.control, blocked = '') { return { allowed, can: !!can, blocked, windows: state.platform !== 'darwin' }; }
+async function askControl(name, answer) {
+  const s = sharing;
+  const r = await mado.askControl(name);
+  if (s !== sharing || r.busy) return;
+  if (!r.allowed) { answer({ refused: true }); return; }
+  if (r.always) { localStorage.setItem('control', '1'); $('withControl').checked = true; }
+  await setControl(true);
+}
 function showControl(on) { $('control').setAttribute('aria-pressed', on); $('control').textContent = on ? '端末からの操作: 許可中' : '端末からの操作: 止めています'; }
 async function setControl(on) {
   const s = sharing;
   const error = await mado.control(on);
   if (!s || s !== sharing) return;
   const ok = on && !error;
-  s.sender.setControl({ allowed: ok, windows: state.platform !== 'darwin' });
+  s.sender.setControl(controlState(ok));
   showControl(ok);
   if (error) toast(error);
 }
 $('control').onclick = (e) => setControl(e.target.getAttribute('aria-pressed') !== 'true');
-mado.onControlLost((why) => { if (!sharing) return; sharing.sender.setControl({ allowed: false }); showControl(false); toast(`端末からの操作が止まりました。${why}`); });
+mado.onControlLost((why) => { if (!sharing) return; sharing.sender.setControl(controlState(false)); showControl(false); toast(`端末からの操作が止まりました。${why}`); });
 
 // ---- side panel ----
 const AIR_STATE = { starting: '準備しています…', ready: '受け取れます', off: '受け取りを止めています' };
@@ -325,3 +389,4 @@ function toast(m) { $('toast').textContent = m; $('toast').hidden = false; clear
 mado.onState(render);
 setInterval(async () => render(await mado.state()), 5000); // the network can change at any time
 mado.ready().then(async (s) => { await render(s); connectHub(); });
+mado.onControlState((s) => { if (sharing && $('control').getAttribute('aria-pressed') === 'true') sharing.sender.setControl(controlState(true, true, s === 'ok' ? '' : s)); });

@@ -57,15 +57,16 @@
       welcome: function (m) { self.dropAll(); self.link.send({ type: 'publish', name: opts.name, kind: opts.kind }); if (opts.onready) opts.onready(m); },
       denied: function (m) { self.stop(); if (opts.ondenied) opts.ondenied(m.reason); },
       down: function (m) { if (opts.ondown) opts.ondown(m); },
-      join: function (m) { self.join(m.viewer); },
+      join: function (m) { self.join(m.viewer, m.name); },
       leave: function (m) { self.drop(m.viewer); },
       signal: function (m) { self.signal(m.from, m.data); },
     });
     this.onviewers = opts.onviewers || function () {};
     this.oncontrol = opts.oncontrol; // set when viewers may be allowed to work this computer
-    this.control = { allowed: false };
+    this.onask = opts.onask; // a viewer without permission asks for it
+    this.control = opts.control || { allowed: false };
   }
-  Sender.prototype.join = function (viewer) {
+  Sender.prototype.join = function (viewer, name) {
     var self = this;
     this.drop(viewer);
     var pc = new RTCPeerConnection(ICE);
@@ -74,7 +75,7 @@
     pc.onconnectionstatechange = function () { if (pc.connectionState === 'failed' && self.peers[viewer] === peer) self.drop(viewer); };
     this.stream.getTracks().forEach(function (track) {
       var tr = pc.addTransceiver(track, { direction: 'sendonly', streams: [self.stream] });
-      if (track.kind !== 'video') return;
+      if (track.kind !== 'video') { peer.audio = tr.sender; return; }
       preferH264(tr);
       var p = tr.sender.getParameters();
       p.degradationPreference = self.quality.prefer;
@@ -88,10 +89,14 @@
       var dc = peer.dc = pc.createDataChannel('control');
       dc.onopen = function () { dc.send(JSON.stringify(self.control)); };
       dc.onmessage = function (e) {
-        if (!self.control.allowed || self.peers[viewer] !== peer || typeof e.data !== 'string' || e.data.length > 20000) return;
+        if (self.peers[viewer] !== peer || typeof e.data !== 'string' || e.data.length > 20000) return;
         var m;
         try { m = JSON.parse(e.data); } catch (x) { return; }
-        self.oncontrol(m);
+        if (self.control.allowed) self.oncontrol(m);
+        else if (m && m.t === 'ask' && self.onask && !(peer.askAgain > Date.now())) {
+          peer.askAgain = Date.now() + 5000;
+          self.onask(name || '端末', function (state) { if (dc.readyState === 'open') dc.send(JSON.stringify(Object.assign({}, self.control, state))); });
+        }
       };
     }
     pc.createOffer().then(function (o) {
@@ -119,6 +124,13 @@
     this.peers[viewer].pc.close();
     delete this.peers[viewer];
     this.onviewers(Object.keys(this.peers).length);
+  };
+  // swaps the sound for everyone watching, without a break in the picture
+  Sender.prototype.replaceAudio = function (track) {
+    var stream = this.stream;
+    stream.getAudioTracks().forEach(function (t) { stream.removeTrack(t); t.stop(); });
+    stream.addTrack(track);
+    return Promise.all(Object.keys(this.peers).map(function (v) { var s = this.peers[v].audio; return s && s.replaceTrack(track).catch(function () {}); }, this));
   };
   Sender.prototype.setControl = function (state) {
     this.control = state;

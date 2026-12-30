@@ -2,7 +2,9 @@
  * lets go of everything when stdin closes, so nothing stays pressed if the app goes away.
  *   m X Y      move to a screen pixel          d l|r / u l|r   button down / up
  *   w N        wheel, 120 is one notch         k CTRL VK       press a key, with Ctrl if CTRL is 1
- *   t HEX      type UTF-16 text, 4 hex digits per unit                                            */
+ *   t HEX      type UTF-16 text, 4 hex digits per unit
+ * Answers on stdout when it changes: ok, admin (the window in front runs as administrator, which Windows
+ * protects from other programs) or stuck (the pointer did not go where it was sent).               */
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <stdio.h>
@@ -10,6 +12,30 @@
 #include <string.h>
 
 static int held[2];
+
+static int elevated(HANDLE process) {
+    HANDLE token;
+    TOKEN_ELEVATION e = { 0 };
+    DWORD n;
+    if (!OpenProcessToken(process, TOKEN_QUERY, &token)) return GetLastError() == ERROR_ACCESS_DENIED;
+    GetTokenInformation(token, TokenElevation, &e, sizeof e, &n);
+    CloseHandle(token);
+    return e.TokenIsElevated != 0;
+}
+static void report(int x, int y) {
+    static const char *last = "";
+    const char *now = "ok";
+    POINT p;
+    DWORD pid = 0;
+    HANDLE h;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid && !elevated(GetCurrentProcess()) && (h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid))) {
+        if (elevated(h)) now = "admin";
+        CloseHandle(h);
+    }
+    if (now[0] == 'o' && (!GetCursorPos(&p) || abs(p.x - x) > 3 || abs(p.y - y) > 3)) now = "stuck";
+    if (strcmp(now, last)) { puts(now); fflush(stdout); last = now; }
+}
 
 static void mouse(DWORD flags, LONG dx, LONG dy, DWORD data) {
     INPUT i = { .type = INPUT_MOUSE, .mi = { dx, dy, data, flags, 0, 0 } };
@@ -56,7 +82,7 @@ int main(void) {
     if (!aware || !aware((HANDLE)-4)) SetProcessDPIAware();
     while (fgets(line, sizeof line, stdin)) {
         line[strcspn(line, "\r\n")] = 0;
-        if (sscanf(line, "m %d %d", &a, &b) == 2) move(a, b);
+        if (sscanf(line, "m %d %d", &a, &b) == 2) { move(a, b); Sleep(1); report(a, b); }
         else if (sscanf(line, "d %c", &side) == 1) button(side == 'r', 1);
         else if (sscanf(line, "u %c", &side) == 1) button(side == 'r', 0);
         else if (sscanf(line, "w %d", &a) == 1) mouse(MOUSEEVENTF_WHEEL, 0, 0, (DWORD)a);

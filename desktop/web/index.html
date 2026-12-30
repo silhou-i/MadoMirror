@@ -74,6 +74,7 @@
     <button id="menuButton" type="button" aria-expanded="false" aria-controls="menuPanel" aria-label="メニューを開く"><i></i><i></i><i></i></button>
     <nav id="menuPanel" aria-label="メニュー">
       <p id="controlState" role="status"></p>
+      <button id="miAsk" type="button" hidden>操作の許可を求める</button>
       <button id="miKeys" class="needsControl" type="button">キーボード</button>
       <button id="miDouble" class="needsControl" type="button" aria-pressed="false">次をダブルクリック</button>
       <label class="switch needsControl">1本指でスクロール<input id="swScroll" type="checkbox" role="switch"></label>
@@ -117,6 +118,10 @@
       <button type="button" data-key="all">全選択</button>
       <button type="button" data-key="undo">元に戻す</button>
     </div>
+  </div>
+  <div id="ask" role="status" hidden>
+    <p id="askText"></p>
+    <div><button id="askGo" type="button">操作の許可を求める</button><button id="askClose" type="button" class="quiet">見るだけにする</button></div>
   </div>
   <p id="hint" role="status" hidden></p>
 </main>

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, shell, systemPreferences, powerSaveBlocker, Menu, screen, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, shell, systemPreferences, powerSaveBlocker, Menu, dialog, screen, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -62,14 +62,16 @@ async function start() {
   airplay.on('media', (type, us, data) => toUi('airplay-media', type, us, data));
   airplay.on('state', pushState);
 
-  input = new Input({ exe: res('input', 'input-helper.exe'), getRect: sharedRect, paste: pasteText, onfail: (why) => toUi('control-lost', why) });
+  input = new Input({ exe: res('input', 'input-helper.exe'), getRect: sharedRect, paste: pasteText, onfail: (why) => toUi('control-lost', why), onstate: (s) => toUi('control-state', s) });
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(wc === win?.webContents && ['media', 'display-capture', 'fullscreen'].includes(permission)));
   session.defaultSession.setDisplayMediaRequestHandler((req, cb) => {
     const want = pickedSource;
     pickedSource = null;
     if (!want) { try { cb({}); } catch { /* Electron throws, and the page gets its refusal */ } return; }
-    input.stop(); // permission to work the PC never carries over to another picture
-    shared = displayOf.has(want.id) ? { displayId: displayOf.get(want.id) } : null;
+    if (!want.soundOnly) { // the same picture goes on, only its sound is taken again
+      input.stop(); // permission to work the PC never carries over to another picture
+      shared = displayOf.has(want.id) ? { displayId: displayOf.get(want.id) } : null;
+    }
     const video = { id: want.id, name: want.name };
     cb(want.audio && process.platform !== 'linux' ? { video, audio: 'loopback' } : { video });
   });
@@ -169,8 +171,34 @@ handle('control', (on) => {
   input.start();
   return '';
 });
+// A phone asks to work this PC; only someone at the PC can agree.
+let asking = false;
+handle('ask-control', async (name) => {
+  if (asking) return { allowed: false, busy: true };
+  asking = true;
+  try {
+    const away = win.isMinimized();
+    if (away) win.restore();
+    win.show();
+    app.focus({ steal: true });
+    win.flashFrame(true);
+    const r = await dialog.showMessageBox(win, {
+      type: 'question', title: 'MadoMirror', noLink: true, buttons: ['許可する', '許可しない'], defaultId: 1, cancelId: 1,
+      message: `「${String(name).slice(0, 60)}」が、このパソコンの操作を求めています。`,
+      detail: '許可すると、この画面を見ている端末から、マウスとキーボードを操作できるようになります。心当たりがなければ「許可しない」を押してください。',
+      checkboxLabel: '次からは確認せずに許可する', checkboxChecked: false,
+    });
+    if (away && win) win.minimize(); // back out of the way of the work
+    return { allowed: r.response === 0, always: r.response === 0 && r.checkboxChecked };
+  } finally { asking = false; if (win) win.flashFrame(false); }
+});
 ipcMain.on('input', (e, m) => { if (win && e.sender === win.webContents) input.send(m); });
 handle('pick', (id, name, audio) => { pickedSource = { id: String(id), name: String(name), audio: !!audio }; });
+// Capturing normally needs a click just before it; this one follows a change of speakers instead.
+handle('sound-again', (id, name) => {
+  pickedSource = { id: String(id), name: String(name), audio: true, soundOnly: true };
+  return win.webContents.executeJavaScript('takeSoundAgain()', true);
+});
 handle('keep-awake', (on) => {
   if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep');
   else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }

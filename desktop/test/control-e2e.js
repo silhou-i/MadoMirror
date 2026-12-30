@@ -50,7 +50,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await phone.goto(`http://127.0.0.1:${PORT}/#${pin}`);
   await phone.click('#sources button');
   await phone.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
-  await phone.waitForFunction(() => /許可してください/.test(document.querySelector('#controlState').textContent));
+  await phone.waitForSelector('#askGo');
+  check('許可がないと、スマホに案内が出る', /許可が必要/.test(await phone.textContent('#askText')));
+  await phone.screenshot({ path: `${shots}/c5-ask.png` });
 
   const cdp = await ctx.newCDPSession(phone);
   const touch = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
@@ -64,8 +66,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await tap(...await on(400, 500));
   check('許可する前は、触っても操作できない', !(await got()).some((e) => e.t === 'mousedown'));
 
-  await ui.evaluate(() => document.querySelector('#control').click());
+  // the question on the PC is native; answer it from here
+  await app.evaluate(({ dialog }) => { global.asked = []; global.answer = { response: 1, checkboxChecked: false }; dialog.showMessageBox = async (w, o) => { global.asked.push(o.message); return global.answer; }; });
+  await phone.tap('#askGo');
+  await phone.waitForFunction(() => /許可されませんでした/.test(document.querySelector('#askText').textContent));
+  await got(0);
+  await tap(...await on(400, 300));
+  check('断ると操作できないまま', !(await got()).some((x) => x.t === 'mousedown'));
+  await wait(5000); // a phone cannot ask again at once
+  await app.evaluate(() => { global.answer = { response: 0, checkboxChecked: false }; });
+  await phone.tap('#askGo');
   await phone.waitForFunction(() => /操作できます/.test(document.querySelector('#controlState').textContent));
+  check('スマホから求めて、パソコンで許可できる', (await app.evaluate(() => global.asked)).length === 2 && !await phone.isVisible('#ask'), (await app.evaluate(() => global.asked))[1]);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide()); // the question had brought it in front of the target
+  await wait(300);
   await ui.screenshot({ path: `${shots}/c0-pc.png` });
   await phone.screenshot({ path: `${shots}/c1-phone.png` });
 
@@ -104,6 +118,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await phone.tap('#menuButton'); await wait(400);
   await phone.screenshot({ path: `${shots}/c2-menu.png` });
   check('ハンバーガーメニューが右側から開く', await phone.evaluate(() => { const r = document.querySelector('#menuPanel').getBoundingClientRect(); return Math.round(r.right) === innerWidth && r.width > 200; }));
+  check('ボタンは右上', await phone.evaluate(() => { const r = document.querySelector('#menuButton').getBoundingClientRect(); return r.top < 20 && innerWidth - r.right < 80; }));
   await phone.tap('#miReset'); await wait(300);
   check('拡大と位置を元に戻せる', (await tf()).s === 1);
 
