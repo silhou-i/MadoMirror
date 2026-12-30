@@ -64,7 +64,7 @@ class Input {
     if (child.stdout) child.stdout.on('data', (d) => { const w = String(d).trim().split(/\s+/).pop(); if (this.child === child && this.onstate) this.onstate(w); });
     child.stdin.on('error', () => {});
     let over = false;
-    const gone = (e) => { if (over) return; over = true; if (this.child === child) { this.child = null; this.onfail(e && e.message ? e.message : '操作の部品が止まりました'); } };
+    const gone = (e) => { if (over) return; over = true; if (this.child === child) { this.child = null; this.onfail(e && e.code === 'ENOENT' && cmd === 'xdotool' ? '「xdotool」を入れてから、もう一度許可してください。' : e && e.message ? e.message : '操作の部品が止まりました'); } };
     child.on('error', gone);
     child.on('exit', gone);
   }

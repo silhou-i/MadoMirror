@@ -19,7 +19,7 @@ const frames = (page, sel = 'video') => page.evaluate(async (s) => {
 
 let app;
 (async () => {
-  app = await _electron.launch({ executablePath: require('electron'), args: [process.env.MADO_APP || root, '--no-sandbox', '--lang=ja'], env: { ...process.env, MADO_USERDATA: ud, MADO_PORT: PORT, XDG_VIDEOS_DIR: dir } });
+  app = await _electron.launch({ executablePath: process.env.MADO_EXE || require('electron'), args: [process.env.MADO_APP || root, '--no-sandbox', '--lang=ja'], env: { ...process.env, MADO_USERDATA: ud, MADO_PORT: PORT, XDG_VIDEOS_DIR: dir } });
   app.process().stderr.on('data', (d) => { if (process.env.DEBUG_UI ? !/dbus/.test(d) : /Uncaught|TypeError|ReferenceError/.test(d)) console.log(String(d)); });
   await app.evaluate(({ app: a }, d) => a.setPath('videos', d), dir);
   const ui = await app.firstWindow();

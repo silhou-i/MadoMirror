@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
 const QRCode = require('qrcode');
 const { Bonjour } = require('bonjour-service');
 const { Hub } = require('./hub');
@@ -14,7 +15,9 @@ const { lanAddresses, localHost } = require('./net');
 
 const PORTS = [8765, 8766, 8767, 8768, 0];
 const SERVICE = 'madomirror';
-const isMac = process.platform === 'darwin';
+const isMac = process.platform === 'darwin', isLinux = process.platform === 'linux';
+// Wayland lets no program place its own windows, nor move the pointer for another.
+const isWayland = isLinux && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
 
 // Real addresses instead of random .local names, so older TVs can connect too.
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
@@ -27,7 +30,12 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable_direct_composition_video_overlays');
 if (process.env.MADO_USERDATA) app.setPath('userData', process.env.MADO_USERDATA);
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// Under Wayland run through XWayland, so the borderless window can be moved. This has to be known before the start,
+// and the menu entry says so already; from a terminal it takes a second start.
+if (isWayland && process.env.DISPLAY && !process.argv.some((a) => a.startsWith('--ozone-platform'))) { // Electron adds the switch itself, so look at what was typed
+  app.relaunch({ execPath: process.env.APPIMAGE || process.execPath, args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start).catch((e) => { require('electron').dialog.showErrorBox('起動できませんでした', String(e && e.message || e)); app.quit(); });
 
 let input, shared = null; // the screen being shared: { displayId }
@@ -76,7 +84,7 @@ async function start() {
       shared = displayOf.has(want.id) ? { displayId: displayOf.get(want.id) } : null;
     }
     const video = { id: want.id, name: want.name };
-    cb(want.audio && process.platform !== 'linux' ? { video, audio: 'loopback' } : { video });
+    cb(want.audio ? { video, audio: 'loopback' } : { video });
   });
 
   if (!isMac) Menu.setApplicationMenu(null);
@@ -109,7 +117,7 @@ function toUi(channel, ...args) { if (win && !win.isDestroyed()) win.webContents
 
 function state() {
   return {
-    name: settings.name, pin: settings.pin, port: hub.port, token: hub.token, platform: process.platform, addresses: lanAddresses(),
+    name: settings.name, pin: settings.pin, port: hub.port, token: hub.token, platform: process.platform, wayland: isWayland, addresses: lanAddresses(),
     peers: [...peers.values()], viewers: hub.viewers(), apk: hub.hasApk(),
     airplay: { enabled: settings.airplay, pin: settings.airplayPin, state: airplay.state, detail: airplay.detail, names: Receivers.names(settings.name, receivers()), max: MAX_RECEIVERS, ports: airplay.ports },
   };
@@ -153,12 +161,13 @@ handle('screens', async () => {
   for (const s of list) if (s.id.startsWith('screen')) displayOf.set(s.id, s.display_id);
   return { denied: false, list: list.filter((s) => s.name !== 'MadoMirror').map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen'), image: s.thumbnail.toDataURL() })) };
 });
-// The shared screen in the units the input helper uses: real pixels on Windows, points on a Mac.
+// The shared screen in the units the input helper uses: real pixels on Windows and Linux, points on a Mac.
 function sharedRect() {
   if (!shared) return null;
   const all = screen.getAllDisplays();
   const d = all.find((x) => String(x.id) === shared.displayId) || (all.length === 1 ? all[0] : null);
   if (!d) return null;
+  if (isLinux) return { ...screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y }), width: Math.round(d.bounds.width * d.scaleFactor), height: Math.round(d.bounds.height * d.scaleFactor) };
   return process.platform === 'win32' ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
 }
 // a Mac types text by pasting it; what was on the clipboard comes back afterwards
@@ -173,6 +182,7 @@ function pasteText(text, paste) {
 // answers with a reason when it cannot be turned on
 handle('control', (on) => {
   if (!on) { input.stop(); return ''; }
+  if (isWayland) return 'この Linux は Wayland で動いているため、端末からは操作できません。ログイン画面で「Xorg」を選ぶと操作できます。';
   if (!sharedRect()) return 'この画面は操作できません。画面全体を選んで送り直してください。';
   if (isMac && !systemPreferences.isTrustedAccessibilityClient(true)) return '「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で MadoMirror を許可してから、もう一度押してください。';
   input.start();
@@ -206,6 +216,11 @@ handle('sound-again', (id, name) => {
   pickedSource = { id: String(id), name: String(name), audio: true, soundOnly: true };
   return win.webContents.executeJavaScript('takeSoundAgain()', true);
 });
+// Linux: the page is not told which output is in use, so ask the sound server (PulseAudio or PipeWire)
+handle('sound-output', () => new Promise((resolve) => {
+  const ask = ([cmd, ...args], next) => execFile(cmd, args, { timeout: 1500 }, (e, out) => (e ? next() : resolve(String(out).split('\n').filter((l) => !/volume/i.test(l)).join('\n').trim())));
+  ask(['pactl', 'get-default-sink'], () => ask(['wpctl', 'inspect', '@DEFAULT_AUDIO_SINK@'], () => resolve('')));
+}));
 handle('keep-awake', (on) => {
   if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep');
   else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }

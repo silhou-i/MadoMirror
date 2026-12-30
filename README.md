@@ -4,12 +4,13 @@
 
 ## できること
 
-| 送る側 ＼ 映す先 | Windows | Mac | テレビ・スマホ・タブレット |
+| 送る側 ＼ 映す先 | Windows・Linux | Mac | テレビ・スマホ・タブレット |
 | --- | --- | --- | --- |
-| iPhone・iPad | ○ アプリ不要 | Macに元からあるAirPlay受信を使う | ○ Windowsを経由してブラウザで見る |
+| iPhone・iPad | ○ アプリ不要 | Macに元からあるAirPlay受信を使う | ○ WindowsかLinuxを経由してブラウザで見る |
 | Android 8以降 | ○ | ○ | ○ パソコンを経由してブラウザで見る |
 | Windows | ○ | ○ | ○ ブラウザで見る |
 | Mac | ○ | ○ | ○ ブラウザで見る |
+| Linux | ○ | ○ | ○ ブラウザで見る |
 
 - 映す先か送る側のどちらかに、MadoMirrorを開いたパソコンが1台必要です。
 - 複数の端末を同時に映せます。iPhone・iPad・Macは合わせて2台まで（設定で4台まで）で、1台ごとに「画面ミラーリング」の一覧から別の名前（「PC名」「PC名 2」…）を選びます。同じ名前を選ぶと、後からつないだ方に切り替わります。
@@ -21,9 +22,15 @@
 
 ## 入れ方
 
-**Windows**: `MadoMirror-Setup-1.4.2.zip` を展開し、中の `MadoMirror-Setup-1.4.2.exe` を開きます。インストール先は「参照」で選べます。すでに入っている場合は版を調べ、古ければ更新します（設定は残ります）。署名がないため青い警告が出たら「詳細情報 → 実行」を押します。初回にファイアウォールの確認が出たら「プライベートネットワーク」を許可します。これは本体と `airplay-helper` の2回出ることがあります。
+**Windows**: `MadoMirror-Setup-1.5.0.zip` を展開し、中の `MadoMirror-Setup-1.5.0.exe` を開きます。インストール先は「参照」で選べます。すでに入っている場合は版を調べ、古ければ更新します（設定は残ります）。署名がないため青い警告が出たら「詳細情報 → 実行」を押します。初回にファイアウォールの確認が出たら「プライベートネットワーク」を許可します。これは本体と `airplay-helper` の2回出ることがあります。
 
 **Mac**: M1以降は `arm64`、Intelは `x64` のzipを開き、アプリを「アプリケーション」に移します。最初は開けないので、「システム設定 → プライバシーとセキュリティ」の「このまま開く」を押します。画面を送るときは、同じ場所の「画面収録」で許可します。
+
+**Linux**（Intel・AMDの64ビット）: iPhone・iPadの受信も、Windowsと同じように使えます。
+- Ubuntu・Debian・Linux Mintなど: `deb` をダブルクリックするか、`sudo apt install ./MadoMirror-linux-amd64-1.5.0.deb` で入れます。
+- そのほか: `AppImage` を右クリックし、プロパティで「実行を許可」してから開きます。端末からの操作には `xdotool` も入れてください。
+- Wayland（最近のUbuntuやFedoraの標準）では、スマホからパソコンを操作できません。ログイン画面で「Xorg」を選ぶと使えます。画面を送るときは、システムの確認画面でも送る画面を選びます。
+- ファイアウォールを使っているときは、TCP 8765 と UDP 5353 に加え、同じWi-Fiからの通信を許可してください。iPhoneの受信には毎回違う番号を使います。
 
 **Android**: パソコンのMadoMirrorに出るQRコードをカメラで読み取り、開いたページからアプリを入れます。
 
@@ -59,7 +66,7 @@
 - Windowsで管理者として動いているソフトや、「変更を許可しますか」の画面は操作できません。
 - Macでは、最初に「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で MadoMirror を許可します。
 
-## 別ウィンドウで見る（Windows・Mac）
+## 別ウィンドウで見る
 
 1. 映っている画面を右クリックして「別ウィンドウで開く」を選びます。
 2. 新しいウィンドウの中を右クリックすると、「ボーダーレス（枠なし）で表示」を切り替えられます。
@@ -79,7 +86,7 @@
 ## 開発
 
 ```
-desktop/   Windows・Mac用アプリ（Electron）と、ブラウザ用の画面（web/）
+desktop/   Windows・Mac・Linux用アプリ（Electron）と、ブラウザ用の画面（web/）
 input/     スマホからの操作をWindowsに伝える部品（`input/build.sh desktop/build/res/input-win`）
 airplay/   iPhone・iPad・Macの画面を受け取る部品（UxPlayのライブラリを使用）
 android/   Android用の送信アプリ
@@ -87,7 +94,7 @@ android/   Android用の送信アプリ
 
 - `cd desktop && npm install && npm start`
 - 単体テストは `npm test`、通しのテストは `desktop/test/app-e2e.js` と `desktop/test/airplay-e2e.js`（使い方は各ファイルの先頭）
-- 受信部品は、UxPlay（動作確認: `026f9ba`）に `airplay/uxplay-short-payload.patch` を当て、静的ライブラリの libplist、fdk-aac、OpenSSL 3.0 を用意して `airplay/build.sh` で作り、`desktop/build/res/airplay-win/` に置きます。
+- 受信部品は、UxPlay（動作確認: `026f9ba`）に `airplay/uxplay-short-payload.patch` を当て、静的ライブラリの libplist、fdk-aac、OpenSSL 3.0 を用意して `airplay/build.sh` で作り、`desktop/build/res/airplay-win/`（Linux用は `airplay-linux/`、古いLinuxでも動くよう glibc 2.28 向けに作る）に置きます。
 - APKは `MADO_KEYSTORE` と `MADO_KEYSTORE_PASSWORD` を設定して `gradle assembleRelease` で作り、`desktop/build/res/madomirror.apk` に置きます。鍵が変わると上書きで更新できず、入れ直しになります。
 
 ライセンスは GPL-3.0-or-later です。使っている部品は THIRD_PARTY.md にあります。

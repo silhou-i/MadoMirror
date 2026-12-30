@@ -1,16 +1,18 @@
 {
   "name": "mado-mirror",
   "productName": "MadoMirror",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "スマホ・タブレット・パソコンの画面を同じWi-Fi内でミラーリングするソフト",
   "author": "MadoMirror",
+  "homepage": "http://localhost:8765/",
   "license": "GPL-3.0-or-later",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/unit.test.js",
     "dist:win": "electron-builder --win --x64",
-    "dist:mac": "electron-builder --mac --x64 --arm64"
+    "dist:mac": "electron-builder --mac --x64 --arm64",
+    "dist:linux": "electron-builder --linux --x64"
   },
   "dependencies": {
     "bonjour-service": "^1.4.4",
@@ -107,6 +109,59 @@
           "_madomirror._tcp"
         ]
       }
+    },
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "AudioVideo",
+      "synopsis": "画面ミラーリング",
+      "maintainer": "MadoMirror <madomirror@localhost>",
+      "vendor": "MadoMirror",
+      "executableName": "madomirror",
+      "executableArgs": [
+        "--ozone-platform=x11"
+      ],
+      "artifactName": "MadoMirror-linux-${arch}-${version}.${ext}",
+      "extraResources": [
+        {
+          "from": "build/res/airplay-linux",
+          "to": "airplay"
+        }
+      ]
+    },
+    "deb": {
+      "recommends": [
+        "pulseaudio-utils"
+      ],
+      "packageName": "madomirror",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "xdotool"
+      ]
     }
   }
 }

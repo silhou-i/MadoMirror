@@ -230,7 +230,7 @@ function targetChanged() {
 }
 $('target').onchange = targetChanged;
 // only a whole screen, shown through this PC's own hub, can be worked from a phone
-const canControl = () => $('target').value === 'self' && !!document.querySelector('[name=screen]:checked')?.value.startsWith('screen');
+const canControl = () => !state.wayland && $('target').value === 'self' && !!document.querySelector('[name=screen]:checked')?.value.startsWith('screen');
 function controlField() { $('controlField').hidden = !canControl(); }
 $('screens').onchange = controlField;
 $('withControl').checked = localStorage.getItem('control') === '1';
@@ -309,6 +309,7 @@ $('stopShare').onclick = stopShare;
 // The sound is taken from the output that was in use when sharing began. After a switch that one falls silent,
 // so it is taken again from the new one.
 async function speakers() {
+  if (state.platform === 'linux') return mado.soundOutput();
   const out = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
   const d = out.find((x) => x.deviceId === 'default') || out[0];
   return d ? `${d.groupId}|${d.label}` : '';

@@ -10,7 +10,7 @@ const PORT = '8794';
 let bad = 0, app;
 const check = (name, ok, info = '') => { console.log(ok ? 'ok  ' : 'FAIL', name, info); if (!ok) bad++; };
 (async () => {
-  app = await _electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox', '--lang=ja'], env: { ...process.env, MADO_USERDATA: fs.mkdtempSync(path.join(dir, 'ud-')), MADO_PORT: PORT } });
+  app = await _electron.launch({ executablePath: process.env.MADO_EXE || require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox', '--lang=ja'], env: { ...process.env, MADO_USERDATA: fs.mkdtempSync(path.join(dir, 'ud-')), MADO_PORT: PORT } });
   const ui = await app.firstWindow();
   ui.setDefaultTimeout(8000);
   ui.on('pageerror', (e) => check('画面のエラー', false, e.message));
