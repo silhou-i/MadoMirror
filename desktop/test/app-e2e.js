@@ -100,10 +100,11 @@ let app;
   if (only.includes('share')) {
   // 3. this PC's own screen -> browser
   await ui.click('#share');
-  for (let i = 0; i < 5; i++) { // the virtual display sometimes refuses a capture
+  for (let i = 0; i < 10; i++) { // the virtual display sometimes refuses a capture
     await ui.waitForSelector('#screens img, #again', { timeout: 15000 });
-    if (!await ui.locator('#again').count()) break;
-    await ui.click('#again');
+    if (!await ui.isDisabled('#go')) break;
+    if (await ui.locator('#again').count()) await ui.click('#again');
+    await ui.waitForTimeout(300);
   }
   await ui.waitForTimeout(300);
   await ui.screenshot({ path: `${shots}/5-picker.png` });
