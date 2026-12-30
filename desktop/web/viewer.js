@@ -5,8 +5,10 @@
   var isAndroid = /Android/.test(ua) && !/TV|BRAVIA|AFT|SMART-TV/i.test(ua);
   var isApple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   var isTv = /Web0S|WebOS|Tizen|SMART-TV|SmartTV|BRAVIA|Android TV|AFT|HbbTV|NetCast/i.test(ua);
+  // opened from the Home Screen icon rather than in Safari
+  var isApp = navigator.standalone === true;
   var video = $('video');
-  var link = null, receiver = null, current = null, pin = '', sources = [], choseList = false, idle = null, lock = null;
+  var link = null, receiver = null, current = null, pin = '', pcHost = '', sources = [], choseList = false, idle = null, lock = null;
 
   function show(name) { ['join', 'home', 'watch'].forEach(function (p) { $(p).hidden = p !== name; }); }
   function store(v) { try { if (v === undefined) return localStorage.getItem('pin') || ''; localStorage.setItem('pin', v); } catch (e) { /* private mode */ } return ''; }
@@ -21,6 +23,7 @@
         $('hub').textContent = m.hub + ' につながりました';
         $('airName').textContent = m.hub;
         if ($('watch').hidden) show('home');
+        if (hash && hash[2] && !isApp && isApple && $('installSteps').hidden) steps();
         update(m.sources);
         if (receiver) { var r = receiver; receiver = null; r.stop(); }
         if (current) reselect();
@@ -121,11 +124,30 @@
     connect();
   };
 
-  var hash = /^#(\d{6})$/.exec(location.hash);
-  pin = hash ? hash[1] : store();
-  if (hash) history.replaceState(null, '', location.pathname);
+  // "#123456i" is the address the Home Screen icon keeps, so it must stay in the address bar while the icon is made.
+  // The icon has its own storage: a number typed there later is newer than the one in its address.
+  var hash = /^#(\d{6})(i?)$/.exec(location.hash);
+  pin = isApp ? store() || (hash ? hash[1] : '') : hash ? hash[1] : store();
+  if (hash && !hash[2]) history.replaceState(null, '', location.pathname);
+
+  function steps() { $('installAsk').hidden = true; $('installSteps').hidden = false; $('install').scrollIntoView(); }
+  // The PC's number address can change from day to day; its name does not. Use the name when this network can find it.
+  function startInstall() {
+    var here = location.pathname + '#' + pin + 'i';
+    var stay = function () { history.replaceState(null, '', here); steps(); };
+    if (!pcHost || location.hostname === pcHost) { stay(); return; }
+    var base = 'http://' + pcHost + (location.port ? ':' + location.port : ''), done = false;
+    var finish = function (found) { if (done) return; done = true; if (found) location.href = base + here; else stay(); };
+    $('installStart').disabled = true;
+    setTimeout(function () { finish(false); }, 3000);
+    fetch(base + '/info', { mode: 'no-cors', cache: 'no-store' }).then(function () { finish(true); }, function () { finish(false); });
+  }
+  $('install').hidden = !isApple || isApp;
+  $('installStart').onclick = startInstall;
+  if (isApp) $('full').hidden = true;
 
   fetch('/info').then(function (r) { return r.json(); }).then(function (info) {
+    pcHost = info.host || '';
     if (isAndroid) {
       $('sendAndroid').hidden = !info.apk;
       $('openApp').onclick = function () {

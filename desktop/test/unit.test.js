@@ -6,7 +6,7 @@ const http = require('http');
 const WebSocket = require('ws');
 const { Hub } = require('../src/hub');
 const { FrameParser } = require('../src/frames');
-const { lanAddresses } = require('../src/net');
+const { lanAddresses, localHost } = require('../src/net');
 
 const web = path.join(__dirname, '..', 'web');
 async function hub(t) { const h = new Hub({ id: 'x', name: 'PC', pin: '123456', webDir: web }); await h.listen([0]); t.after(() => h.close()); return h; }
@@ -81,4 +81,9 @@ test('受信データは、どこで切れて届いても元に戻る', () => {
 test('仮想アダプターよりWi-Fiのアドレスを先に出す', () => {
   const v4 = (address) => [{ family: 'IPv4', internal: false, address }];
   assert.deepEqual(lanAddresses({ 'vEthernet (WSL)': v4('172.20.0.1'), 'Wi-Fi': v4('192.168.1.5'), イーサネット: v4('192.168.1.4'), x: v4('169.254.1.1') }).map((a) => a.address), ['192.168.1.5', '192.168.1.4', '172.20.0.1']);
+});
+test('パソコン名を、同じネットワークで使える名前に直す', () => {
+  assert.equal(localHost('DESKTOP-AB12'), 'desktop-ab12.local');
+  assert.equal(localHost('MacBook.local'), 'macbook.local');
+  assert.equal(localHost('私のPC'), '');
 });

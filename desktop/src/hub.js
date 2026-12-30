@@ -14,9 +14,9 @@ const MAX_FAILS = 5;
 const BLOCK_MS = 60000;
 
 class Hub extends EventEmitter {
-  constructor({ id, name, pin, webDir, apkPath }) {
+  constructor({ id, name, pin, webDir, apkPath, host = '' }) {
     super();
-    Object.assign(this, { id, name, pin, webDir, apkPath });
+    Object.assign(this, { id, name, pin, webDir, apkPath, host });
     this.token = crypto.randomBytes(24).toString('hex'); // lets this app's own window in without the PIN
     this.clients = new Map(); // client id -> { ws, name, kind, source, watching }
     this.fails = new Map(); // ip -> { count, until }
@@ -62,7 +62,7 @@ class Hub extends EventEmitter {
     try { p = decodeURIComponent(req.url.split(/[?#]/)[0]); } catch { res.writeHead(400).end(); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     if (p === '/info') {
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ app: 'madomirror', id: this.id, name: this.name, apk: this.hasApk() }));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ app: 'madomirror', id: this.id, name: this.name, host: this.host, apk: this.hasApk() }));
       return;
     }
     let file;

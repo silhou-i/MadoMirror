@@ -17,6 +17,7 @@ function addTile(id, name) {
   q('.vol').oninput = (e) => { t.video.volume = Number(e.target.value); t.video.muted = false; muted(); };
   q('.bFull').onclick = () => big(el);
   t.video.ondblclick = () => big(el);
+  el.oncontextmenu = (e) => { e.preventDefault(); tileMenu(t); };
   q('.bRec').onclick = () => (t.rec ? stopRec(t) : startRec(t));
   t.video.onresize = () => { q('.wait').hidden = true; layout(); };
   let still;
@@ -24,10 +25,11 @@ function addTile(id, name) {
   tiles.set(id, t);
   $('stage').append(el);
   layout();
+  tileAdded(t);
   return t;
 }
 function setStream(t, stream) {
-  if (t.video.srcObject !== stream) { t.video.srcObject = stream; t.video.play().catch(() => {}); }
+  if (t.video.srcObject !== stream) { t.video.srcObject = stream; t.video.play().catch(() => {}); tileStream(t); }
 }
 function removeTile(id) {
   const t = tiles.get(id);
@@ -37,6 +39,7 @@ function removeTile(id) {
   if (t.receiver) t.receiver.stop();
   if (t.el.classList.contains('big')) big(null);
   t.video.srcObject = null;
+  tileGone(t);
   t.el.remove();
   layout();
 }

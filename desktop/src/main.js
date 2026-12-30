@@ -8,7 +8,8 @@ const QRCode = require('qrcode');
 const { Bonjour } = require('bonjour-service');
 const { Hub } = require('./hub');
 const { AirPlay } = require('./airplay');
-const { lanAddresses } = require('./net');
+const { Popouts } = require('./popouts');
+const { lanAddresses, localHost } = require('./net');
 
 const PORTS = [8765, 8766, 8767, 8768, 0];
 const SERVICE = 'madomirror';
@@ -25,7 +26,7 @@ if (process.env.MADO_USERDATA) app.setPath('userData', process.env.MADO_USERDATA
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start).catch((e) => { require('electron').dialog.showErrorBox('起動できませんでした', String(e && e.message || e)); app.quit(); });
 
-let win, hub, airplay, settings, bonjour, browser, pickedSource = null, blocker = null;
+let win, popouts, hub, airplay, settings, bonjour, browser, pickedSource = null, blocker = null;
 const peers = new Map(); // other PCs running this app: id -> { id, name, address, port }
 const recordings = new Map(); // id -> { stream, file }
 
@@ -48,7 +49,7 @@ const res = (...p) => (app.isPackaged ? path.join(process.resourcesPath, ...p) :
 
 async function start() {
   loadSettings();
-  hub = new Hub({ id: settings.id, name: settings.name, pin: settings.pin, webDir: path.join(__dirname, '..', 'web'), apkPath: res('madomirror.apk') });
+  hub = new Hub({ id: settings.id, name: settings.name, pin: settings.pin, webDir: path.join(__dirname, '..', 'web'), apkPath: res('madomirror.apk'), host: localHost(os.hostname()) });
   await hub.listen(process.env.MADO_PORT ? [Number(process.env.MADO_PORT)] : PORTS);
   hub.on('change', pushState);
   startDiscovery();
@@ -73,7 +74,7 @@ async function start() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
   win.once('ready-to-show', () => win.show());
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  popouts = new Popouts(win); // and refuses every other new window
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('closed', () => { win = null; app.quit(); });
   await win.loadFile(path.join(__dirname, '..', 'ui', 'index.html'));
@@ -142,6 +143,8 @@ handle('keep-awake', (on) => {
   else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
 });
 handle('fullscreen', (on) => win.setFullScreen(!!on));
+handle('menu', (items, id) => popouts.menu(items, id));
+handle('pop-do', (id, action, a, b) => popouts.do(id, action, a, b));
 handle('on-top', (on) => win.setAlwaysOnTop(!!on));
 
 const recordDir = () => path.join(app.getPath('videos'), 'MadoMirror');

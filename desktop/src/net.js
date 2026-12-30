@@ -20,4 +20,10 @@ function lanAddresses(ifaces = os.networkInterfaces()) {
   return out.sort((a, b) => a.score - b.score).map(({ name, address }) => ({ name, address }));
 }
 
-module.exports = { lanAddresses };
+// the name other devices on the same network can find this computer by
+function localHost(hostname) {
+  const n = hostname.replace(/\.local$/i, '').toLowerCase();
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(n) ? `${n}.local` : '';
+}
+
+module.exports = { localHost, lanAddresses };

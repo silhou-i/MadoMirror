@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MadoMirror</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MadoMirror">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="viewer.css">
 </head>
 <body>
@@ -35,6 +41,18 @@
       <li>画面の右上から下にスワイプして、コントロールセンターを開きます。</li>
       <li>四角が2つ重なった「画面ミラーリング」を押します。</li>
       <li>「<span id="airName"></span>」を選びます。</li>
+    </ol>
+  </section>
+  <section id="install" hidden>
+    <h2>iPhone・iPadにアプリとして入れる</h2>
+    <div id="installAsk">
+      <p>ホーム画面のアイコンから、番号を入れずに全画面で開けるようになります。</p>
+      <button id="installStart" class="quiet">入れ方を見る</button>
+    </div>
+    <ol id="installSteps" hidden>
+      <li>Safariの共有ボタン（四角から矢印が上に出たマーク）を押します。見当たらないときは「…」の中にあります。</li>
+      <li>「ホーム画面に追加」を押します。</li>
+      <li>「追加」を押します。ホーム画面に MadoMirror のアイコンができます。</li>
     </ol>
   </section>
   <section id="sendPc" hidden>

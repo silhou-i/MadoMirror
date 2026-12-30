@@ -1,0 +1,20 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #000; color: #eef2f5; overflow: hidden; font: 14px/1.6 "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", sans-serif; user-select: none; }
+video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#wait { position: absolute; top: 45%; width: 100%; margin: 0; padding: 0 16px; text-align: center; color: #a5b0ba; pointer-events: none; }
+[hidden] { display: none !important; }
+body.still { cursor: none; }
+
+/* window buttons: only without a frame, and only while the pointer is near the top right corner */
+#controls { display: none; position: absolute; top: 8px; right: 8px; gap: 2px; padding: 4px; border-radius: 10px; background: rgba(16, 20, 24, .88); box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); opacity: 0; transform: translateY(-140%); pointer-events: none; transition: transform .24s cubic-bezier(.2, .8, .2, 1), opacity .18s; }
+.borderless #controls { display: flex; }
+.borderless #controls.near, .borderless #controls:focus-within { opacity: 1; transform: none; pointer-events: auto; }
+#controls button { display: grid; place-items: center; width: 36px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; opacity: 0; transform: translateY(-10px); transition: transform .24s cubic-bezier(.2, .8, .2, 1), opacity .2s, background .12s; }
+#controls.near button, #controls:focus-within button { opacity: 1; transform: none; transition-delay: calc(var(--i) * 28ms), calc(var(--i) * 28ms), 0s; }
+#controls button:hover { background: rgba(255, 255, 255, .16); }
+#controls button[aria-pressed=true] { color: #ffb547; }
+#controls .close:hover { background: #d93a2b; }
+#controls button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+#controls svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-reduced-motion: reduce) { #controls, #controls button { transition: opacity .1s; transform: none; transition-delay: 0s !important; } }
