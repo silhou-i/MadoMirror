@@ -187,6 +187,7 @@ async function listScreens() {
     l.append(r, img, n);
     return l;
   }));
+  controlField();
 }
 function fillTargets() {
   const keep = $('target').value;
@@ -200,8 +201,15 @@ function targetChanged() {
   const v = $('target').value;
   $('hostField').hidden = v !== 'type';
   $('pinField').hidden = v === 'self';
+  controlField();
 }
 $('target').onchange = targetChanged;
+// only a whole screen, shown through this PC's own hub, can be worked from a phone
+const canControl = () => $('target').value === 'self' && !!document.querySelector('[name=screen]:checked')?.value.startsWith('screen');
+function controlField() { $('controlField').hidden = !canControl(); }
+$('screens').onchange = controlField;
+$('withControl').checked = localStorage.getItem('control') === '1';
+$('withControl').onchange = (e) => localStorage.setItem('control', e.target.checked ? '1' : '0');
 $('go').onclick = async (e) => {
   e.preventDefault();
   const v = $('target').value;
@@ -219,6 +227,7 @@ $('go').onclick = async (e) => {
   $('go').disabled = true;
   try {
     const audio = $('withAudio').checked;
+    const control = canControl();
     const sharp = $('quality').value === 'sharp';
     await mado.pick(picked.value, picked.parentElement.textContent, audio);
     const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -226,13 +235,14 @@ $('go').onclick = async (e) => {
       audio: audio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
     });
     stopShare();
-    startShare(stream, host, v === 'self', pin, $('quality').value);
+    startShare(stream, host, v === 'self', pin, $('quality').value, control);
+    if (control && $('withControl').checked) await setControl(true);
     $('picker').close();
   } catch (x) {
     fail(`画面を取り込めませんでした: ${x.message}`);
   } finally { $('go').disabled = false; }
 };
-function startShare(stream, host, self, pin, quality) {
+function startShare(stream, host, self, pin, quality, control) {
   const where = self ? '' : ($('target').selectedOptions[0].value === 'type' ? host : $('target').selectedOptions[0].text);
   const say = (m) => { $('shareState').textContent = m; };
   const count = (n) => say(self ? (n ? `画面を送っています（見ている端末: ${n}台）` : '見る端末でアドレスを開いてください') : (n ? `${where} に送っています` : `${where} につないでいます…`));
@@ -241,11 +251,14 @@ function startShare(stream, host, self, pin, quality) {
     url: hubUrl(host), token: self ? state.token : undefined, pin, name: state.name, kind: self ? 'local' : 'pc', stream, quality,
     onready: (m) => { if (self) own.add(m.id); count(0); },
     onviewers: count,
+    oncontrol: control ? (m) => mado.input(m) : undefined,
     ondown: () => say('接続が切れました。つなぎ直しています…'),
     ondenied: (r) => { stopShare(); toast(r === 'blocked' ? '番号を続けて間違えたので、1分待ってからやり直してください。' : '相手の番号が違います。相手のパソコンに出ている番号を確かめてください。'); },
   });
   stream.getVideoTracks()[0].onended = stopShare;
   $('stopShare').hidden = false;
+  $('control').hidden = !control;
+  showControl(false);
   $('share').textContent = '送る画面を変える';
   count(0);
   layout();
@@ -255,6 +268,8 @@ function stopShare() {
   const s = sharing;
   sharing = null;
   s.sender?.stop();
+  mado.control(false);
+  $('control').hidden = true;
   s.stream.getTracks().forEach((t) => t.stop());
   $('stopShare').hidden = true;
   $('share').textContent = 'このパソコンの画面を送る';
@@ -262,6 +277,20 @@ function stopShare() {
   layout();
 }
 $('stopShare').onclick = stopShare;
+
+// ---- letting phones work this PC ----
+function showControl(on) { $('control').setAttribute('aria-pressed', on); $('control').textContent = on ? '端末からの操作: 許可中' : '端末からの操作: 止めています'; }
+async function setControl(on) {
+  const s = sharing;
+  const error = await mado.control(on);
+  if (!s || s !== sharing) return;
+  const ok = on && !error;
+  s.sender.setControl({ allowed: ok, windows: state.platform !== 'darwin' });
+  showControl(ok);
+  if (error) toast(error);
+}
+$('control').onclick = (e) => setControl(e.target.getAttribute('aria-pressed') !== 'true');
+mado.onControlLost((why) => { if (!sharing) return; sharing.sender.setControl({ allowed: false }); showControl(false); toast(`端末からの操作が止まりました。${why}`); });
 
 // ---- side panel ----
 const AIR_STATE = { starting: '準備しています…', ready: '受け取れます', off: '受け取りを止めています' };

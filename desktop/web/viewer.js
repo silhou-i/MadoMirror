@@ -9,6 +9,7 @@
   var isApp = navigator.standalone === true;
   var video = $('video');
   var link = null, receiver = null, current = null, pin = '', pcHost = '', sources = [], choseList = false, idle = null, lock = null;
+  var remote = null; // phones and tablets only
 
   function show(name) { ['join', 'home', 'watch'].forEach(function (p) { $(p).hidden = p !== name; }); }
   function store(v) { try { if (v === undefined) return localStorage.getItem('pin') || ''; localStorage.setItem('pin', v); } catch (e) { /* private mode */ } return ''; }
@@ -76,18 +77,20 @@
     if (receiver) receiver.stop();
     current = s;
     show('watch');
+    if (remote) remote.begin();
     $('title').textContent = s.name;
     $('status').textContent = '映像を待っています…';
     receiver = new Mado.Receiver(link, s.id, {
       stream: function (stream) { if (video.srcObject !== stream) video.srcObject = stream; play(); },
       connected: function () { $('status').textContent = ''; },
+      channel: function (c) { if (remote) remote.channel(c); },
       retry: function () { $('status').textContent = '映像を待っています…'; },
     });
     wake();
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; }).catch(function () {});
   }
   function play() { var p = video.play(); if (p) p.catch(function () { video.muted = true; label(); video.play().catch(function () {}); }); }
-  function label() { $('sound').textContent = video.muted ? '音を出す' : '音を消す'; }
+  function label() { var t = video.muted ? '音を出す' : '音を消す'; $('sound').textContent = t; if (remote) remote.sound(t); }
 
   function ended() {
     if (receiver) { receiver.stop(); receiver = null; }
@@ -96,6 +99,7 @@
     wake();
   }
   function closeWatch() {
+    if (remote) remote.end();
     if (receiver) receiver.stop();
     receiver = null; current = null;
     video.srcObject = null;
@@ -145,6 +149,10 @@
   $('install').hidden = !isApple || isApp;
   $('installStart').onclick = startInstall;
   if (isApp) $('full').hidden = true;
+  if (isApple || isAndroid) {
+    document.body.classList.add('mobile');
+    remote = new Mado.Remote({ list: $('back').onclick, sound: $('sound').onclick, full: $('watch').requestFullscreen && !isApp ? $('full').onclick : null });
+  }
 
   fetch('/info').then(function (r) { return r.json(); }).then(function (info) {
     pcHost = info.host || '';

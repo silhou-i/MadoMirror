@@ -69,8 +69,60 @@
     <button id="full">全画面</button>
   </div>
   <p id="status"></p>
+  <div id="surface"></div>
+  <div id="menu">
+    <button id="menuButton" type="button" aria-expanded="false" aria-controls="menuPanel" aria-label="メニューを開く"><i></i><i></i><i></i></button>
+    <nav id="menuPanel" aria-label="メニュー">
+      <p id="controlState" role="status"></p>
+      <button id="miKeys" class="needsControl" type="button">キーボード</button>
+      <button id="miDouble" class="needsControl" type="button" aria-pressed="false">次をダブルクリック</button>
+      <label class="switch needsControl">1本指でスクロール<input id="swScroll" type="checkbox" role="switch"></label>
+      <label class="switch needsControl">操作する<input id="swControl" type="checkbox" role="switch" checked></label>
+      <button id="miReset" type="button">拡大と位置を元に戻す</button>
+      <button id="miSound" type="button"></button>
+      <button id="miFull" type="button">全画面</button>
+      <button id="miList" type="button">画面の一覧へ</button>
+      <label class="switch">メニューを非表示<input id="swHide" type="checkbox" role="switch"></label>
+      <p>非表示にしたあとは、画面の右側3分の1をタップするとまた出ます。</p>
+      <details>
+        <summary>指の使い方</summary>
+        <dl>
+          <div class="needsControl"><dt>1本指でタップ</dt><dd>左クリック</dd></div>
+          <div class="needsControl"><dt>1本指でダブルタップ</dt><dd>右クリック</dd></div>
+          <div class="needsControl"><dt>1本指でなぞる</dt><dd>ドラッグ</dd></div>
+          <div><dt>2本指でなぞる</dt><dd>映像の位置を動かす</dd></div>
+          <div><dt>2本指で広げる・つまむ</dt><dd>映像の拡大・縮小</dd></div>
+        </dl>
+      </details>
+    </nav>
+  </div>
+  <div id="keys" hidden>
+    <form id="typeForm">
+      <input id="typed" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="send" aria-label="パソコンに入力する文字" placeholder="文字を入れて送る">
+      <button type="submit">送る</button>
+      <button id="keysClose" type="button" class="quiet">閉じる</button>
+    </form>
+    <div id="keyRow">
+      <button type="button" data-key="enter">Enter</button>
+      <button type="button" data-key="backspace">1字消す</button>
+      <button type="button" data-key="esc">Esc</button>
+      <button type="button" data-key="tab">Tab</button>
+      <button type="button" data-key="left" aria-label="左">←</button>
+      <button type="button" data-key="down" aria-label="下">↓</button>
+      <button type="button" data-key="up" aria-label="上">↑</button>
+      <button type="button" data-key="right" aria-label="右">→</button>
+      <button type="button" data-key="win" id="kWin">Windows</button>
+      <button type="button" data-key="copy">コピー</button>
+      <button type="button" data-key="paste">貼り付け</button>
+      <button type="button" data-key="all">全選択</button>
+      <button type="button" data-key="undo">元に戻す</button>
+    </div>
+  </div>
+  <p id="hint" role="status" hidden></p>
 </main>
 <script src="rtc.js"></script>
+<script src="gestures.js"></script>
+<script src="remote.js"></script>
 <script src="viewer.js"></script>
 </body>
 </html>

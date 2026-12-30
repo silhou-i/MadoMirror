@@ -1,7 +1,7 @@
 {
   "name": "mado-mirror",
   "productName": "MadoMirror",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "スマホ・タブレット・パソコンの画面を同じWi-Fi内でミラーリングするソフト",
   "author": "MadoMirror",
   "license": "GPL-3.0-or-later",
@@ -69,6 +69,10 @@
         {
           "from": "build/res/airplay-win",
           "to": "airplay"
+        },
+        {
+          "from": "build/res/input-win",
+          "to": "input"
         }
       ]
     },

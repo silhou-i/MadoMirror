@@ -62,6 +62,8 @@
       signal: function (m) { self.signal(m.from, m.data); },
     });
     this.onviewers = opts.onviewers || function () {};
+    this.oncontrol = opts.oncontrol; // set when viewers may be allowed to work this computer
+    this.control = { allowed: false };
   }
   Sender.prototype.join = function (viewer) {
     var self = this;
@@ -82,6 +84,16 @@
       p.encodings[0].networkPriority = 'high';
       tr.sender.setParameters(p).catch(function () {});
     });
+    if (this.oncontrol) {
+      var dc = peer.dc = pc.createDataChannel('control');
+      dc.onopen = function () { dc.send(JSON.stringify(self.control)); };
+      dc.onmessage = function (e) {
+        if (!self.control.allowed || self.peers[viewer] !== peer || typeof e.data !== 'string' || e.data.length > 20000) return;
+        var m;
+        try { m = JSON.parse(e.data); } catch (x) { return; }
+        self.oncontrol(m);
+      };
+    }
     pc.createOffer().then(function (o) {
       return pc.setLocalDescription(o);
     }).then(function () {
@@ -103,9 +115,14 @@
   };
   Sender.prototype.drop = function (viewer) {
     if (!this.peers[viewer]) return;
+    if (this.peers[viewer].dc) this.oncontrol({ t: 'release' }); // it may have left in the middle of a drag
     this.peers[viewer].pc.close();
     delete this.peers[viewer];
     this.onviewers(Object.keys(this.peers).length);
+  };
+  Sender.prototype.setControl = function (state) {
+    this.control = state;
+    Object.keys(this.peers).forEach(function (v) { var dc = this.peers[v].dc; if (dc && dc.readyState === 'open') dc.send(JSON.stringify(state)); }, this);
   };
   Sender.prototype.dropAll = function () { Object.keys(this.peers).forEach(this.drop, this); };
   Sender.prototype.stop = function () { this.dropAll(); this.link.send({ type: 'unpublish' }); this.link.close(); };
@@ -146,6 +163,7 @@
         try { e.receiver.playoutDelayHint = 0; } catch (x) { /* not supported */ }
         if (self.on.stream) self.on.stream(e.streams[0] || new MediaStream([e.track]));
       };
+      pc.ondatachannel = function (e) { if (pc === self.pc && self.on.channel) self.on.channel(e.channel); };
       pc.onconnectionstatechange = function () {
         if (pc !== self.pc) return;
         if (pc.connectionState === 'connected') { clearTimeout(self.timer); if (self.on.connected) self.on.connected(); }

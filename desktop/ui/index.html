@@ -44,6 +44,7 @@
     <button id="share">このパソコンの画面を送る</button>
     <span id="shareState" role="status"></span>
     <button id="stopShare" class="quiet" hidden>送るのを止める</button>
+    <button id="control" class="quiet" aria-pressed="false" hidden></button>
     <span class="gap"></span>
     <button id="onTop" class="quiet" aria-pressed="false">常に手前に表示</button>
     <button id="folder" class="quiet">録画フォルダー</button>
@@ -61,6 +62,7 @@
       <label id="hostField" hidden>相手のアドレス<input id="host" placeholder="192.168.1.10:8765"></label>
       <label id="pinField" hidden>相手の番号<input id="targetPin" inputmode="numeric" maxlength="6" placeholder="000000"></label>
       <label>画質<select id="quality"><option value="smooth">動きのなめらかさを優先（動画・ゲーム）</option><option value="sharp">文字のくっきりさを優先（資料）</option></select></label>
+      <label class="check" id="controlField"><input type="checkbox" id="withControl"> 見ている端末からの操作（マウスとキーボード）を許可する</label>
       <label class="check" id="audioField"><input type="checkbox" id="withAudio" checked> パソコンの音も送る</label>
     </div>
     <p id="pickError" role="alert"></p>

@@ -5,6 +5,7 @@ const path = require('path');
 const http = require('http');
 const WebSocket = require('ws');
 const { Hub } = require('../src/hub');
+const { commands, lines } = require('../src/input');
 const { FrameParser } = require('../src/frames');
 const { lanAddresses, localHost } = require('../src/net');
 
@@ -86,4 +87,22 @@ test('パソコン名を、同じネットワークで使える名前に直す',
   assert.equal(localHost('DESKTOP-AB12'), 'desktop-ab12.local');
   assert.equal(localHost('MacBook.local'), 'macbook.local');
   assert.equal(localHost('私のPC'), '');
+});
+test('指の操作を、共有中の画面の位置に直す', () => {
+  const rect = { x: -1920, y: 100, width: 1920, height: 1080 }; // a second monitor on the left
+  assert.deepEqual(commands({ t: 'click', x: 0, y: 0 }, rect), [['m', -1920, 100], ['d', 'l'], ['u', 'l']]);
+  assert.deepEqual(commands({ t: 'right', x: 1, y: 1 }, rect), [['m', -1, 1179], ['d', 'r'], ['u', 'r']]);
+  assert.deepEqual(commands({ t: 'up' }, rect), [['u', 'l']]);
+});
+test('おかしな操作は捨てる', () => {
+  const rect = { x: 0, y: 0, width: 100, height: 100 };
+  for (const m of [null, 5, {}, { t: 'click' }, { t: 'click', x: 2, y: 0 }, { t: 'click', x: NaN, y: 0 }, { t: 'click', x: '0\nk 0 91', y: 0 }, { t: 'key', k: 'constructor' }, { t: 'key', k: 'f4' }, { t: 'text', s: '' }, { t: 'text', s: 7 }, { t: 'scroll', x: 0, y: 0, d: Infinity }]) assert.deepEqual(commands(m, rect), [], JSON.stringify(m));
+  assert.equal(commands({ t: 'text', s: 'あ'.repeat(9999) }, rect)[0][1].length, 2000);
+});
+test('文字に改行や命令が混ざっても、1行の命令になる', () => {
+  const [c] = commands({ t: 'text', s: 'a\nk 0 91\r\n😀' }, { x: 0, y: 0, width: 1, height: 1 });
+  assert.match(lines.win32(c), /^t [0-9a-f]+$/);
+  assert.equal(lines.win32(['t', 'aあ']), 't 00613042');
+  assert.ok(!lines.linux(c).includes('\n'));
+  assert.equal(lines.win32(['k', 'copy']), 'k 1 67');
 });

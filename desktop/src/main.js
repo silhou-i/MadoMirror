@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, shell, systemPreferences, powerSaveBlocker, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, shell, systemPreferences, powerSaveBlocker, Menu, screen, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -9,6 +9,7 @@ const { Bonjour } = require('bonjour-service');
 const { Hub } = require('./hub');
 const { AirPlay } = require('./airplay');
 const { Popouts } = require('./popouts');
+const { Input } = require('./input');
 const { lanAddresses, localHost } = require('./net');
 
 const PORTS = [8765, 8766, 8767, 8768, 0];
@@ -26,6 +27,8 @@ if (process.env.MADO_USERDATA) app.setPath('userData', process.env.MADO_USERDATA
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start).catch((e) => { require('electron').dialog.showErrorBox('起動できませんでした', String(e && e.message || e)); app.quit(); });
 
+let input, shared = null; // the screen being shared: { displayId }
+const displayOf = new Map(); // capture source id -> display id
 let win, popouts, hub, airplay, settings, bonjour, browser, pickedSource = null, blocker = null;
 const peers = new Map(); // other PCs running this app: id -> { id, name, address, port }
 const recordings = new Map(); // id -> { stream, file }
@@ -59,11 +62,14 @@ async function start() {
   airplay.on('media', (type, us, data) => toUi('airplay-media', type, us, data));
   airplay.on('state', pushState);
 
+  input = new Input({ exe: res('input', 'input-helper.exe'), getRect: sharedRect, paste: pasteText, onfail: (why) => toUi('control-lost', why) });
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(wc === win?.webContents && ['media', 'display-capture', 'fullscreen'].includes(permission)));
   session.defaultSession.setDisplayMediaRequestHandler((req, cb) => {
     const want = pickedSource;
     pickedSource = null;
     if (!want) { try { cb({}); } catch { /* Electron throws, and the page gets its refusal */ } return; }
+    input.stop(); // permission to work the PC never carries over to another picture
+    shared = displayOf.has(want.id) ? { displayId: displayOf.get(want.id) } : null;
     const video = { id: want.id, name: want.name };
     cb(want.audio && process.platform !== 'linux' ? { video, audio: 'loopback' } : { video });
   });
@@ -135,8 +141,35 @@ handle('screens', async () => {
     return { denied: true, list: [] };
   }
   const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } });
+  for (const s of list) if (s.id.startsWith('screen')) displayOf.set(s.id, s.display_id);
   return { denied: false, list: list.filter((s) => s.name !== 'MadoMirror').map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen'), image: s.thumbnail.toDataURL() })) };
 });
+// The shared screen in the units the input helper uses: real pixels on Windows, points on a Mac.
+function sharedRect() {
+  if (!shared) return null;
+  const all = screen.getAllDisplays();
+  const d = all.find((x) => String(x.id) === shared.displayId) || (all.length === 1 ? all[0] : null);
+  if (!d) return null;
+  return process.platform === 'win32' ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
+}
+// a Mac types text by pasting it; what was on the clipboard comes back afterwards
+let clipBack = null;
+function pasteText(text, paste) {
+  if (clipBack) clearTimeout(clipBack.timer);
+  const old = clipBack ? clipBack.old : clipboard.readText();
+  clipboard.writeText(text);
+  paste();
+  clipBack = { old, timer: setTimeout(() => { clipBack = null; clipboard.writeText(old); }, 700) };
+}
+// answers with a reason when it cannot be turned on
+handle('control', (on) => {
+  if (!on) { input.stop(); return ''; }
+  if (!sharedRect()) return 'この画面は操作できません。画面全体を選んで送り直してください。';
+  if (isMac && !systemPreferences.isTrustedAccessibilityClient(true)) return '「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で MadoMirror を許可してから、もう一度押してください。';
+  input.start();
+  return '';
+});
+ipcMain.on('input', (e, m) => { if (win && e.sender === win.webContents) input.send(m); });
 handle('pick', (id, name, audio) => { pickedSource = { id: String(id), name: String(name), audio: !!audio }; });
 handle('keep-awake', (on) => {
   if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-display-sleep');
@@ -183,6 +216,7 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => {
   airplay?.stop();
+  input?.stop();
   try { bonjour?.unpublishAll(() => {}); } catch { /* network already gone */ }
   hub?.close();
 });
