@@ -1,0 +1,295 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const tiles = new Map(); // source id, or 'airplay' -> tile
+let state, link, address = '', qrFor = '';
+const own = new Set(); // sources this window publishes itself; not shown again as tiles
+
+const hubUrl = (host) => `ws://${host}/ws`;
+
+// ---- tiles ----
+function addTile(id, name) {
+  const el = $('tile').content.firstElementChild.cloneNode(true);
+  const q = (s) => el.querySelector(s);
+  const t = { id, name, el, video: q('video'), rec: null };
+  q('.name').textContent = name;
+  const muted = () => { q('.bMute').textContent = t.video.muted ? '音を出す' : '消音'; };
+  q('.bMute').onclick = () => { t.video.muted = !t.video.muted; muted(); };
+  q('.vol').oninput = (e) => { t.video.volume = Number(e.target.value); t.video.muted = false; muted(); };
+  q('.bFull').onclick = () => big(el);
+  t.video.ondblclick = () => big(el);
+  q('.bRec').onclick = () => (t.rec ? stopRec(t) : startRec(t));
+  t.video.onresize = () => { q('.wait').hidden = true; layout(); };
+  let still;
+  el.onmousemove = () => { el.classList.remove('still'); clearTimeout(still); still = setTimeout(() => el.classList.add('still'), 3000); };
+  tiles.set(id, t);
+  $('stage').append(el);
+  layout();
+  return t;
+}
+function setStream(t, stream) {
+  if (t.video.srcObject !== stream) { t.video.srcObject = stream; t.video.play().catch(() => {}); }
+}
+function removeTile(id) {
+  const t = tiles.get(id);
+  if (!t) return;
+  tiles.delete(id);
+  if (t.rec) stopRec(t);
+  if (t.receiver) t.receiver.stop();
+  if (t.el.classList.contains('big')) big(null);
+  t.video.srcObject = null;
+  t.el.remove();
+  layout();
+}
+// as many columns as make the pictures largest
+function layout() {
+  const n = tiles.size;
+  $('empty').hidden = n > 0;
+  mado.keepAwake(n > 0 || !!sharing);
+  if (!n) { $('stage').style.gridTemplateColumns = ''; return; }
+  const W = $('stage').clientWidth, H = $('stage').clientHeight;
+  let best = [0, 1];
+  for (let c = 1; c <= n; c++) {
+    const w = W / c, h = H / Math.ceil(n / c);
+    let area = 0;
+    for (const { video: v } of tiles.values()) { const r = (v.videoWidth || 16) / (v.videoHeight || 9); const s = Math.min(w, h * r); area += s * s / r; }
+    if (area > best[0]) best = [area, c];
+  }
+  $('stage').style.gridTemplateColumns = `repeat(${best[1]}, minmax(0, 1fr))`;
+}
+addEventListener('resize', layout);
+function big(el) {
+  const on = !!el && !el.classList.contains('big');
+  document.querySelectorAll('.big').forEach((x) => x.classList.remove('big'));
+  if (on) el.classList.add('big');
+  document.body.classList.toggle('full', on);
+  mado.fullscreen(on);
+  document.querySelectorAll('.bFull').forEach((b) => { b.textContent = on ? '元に戻す' : '全画面'; });
+  layout();
+}
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('full')) big(null); });
+
+// ---- recording ----
+const REC_TYPES = ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus'];
+async function startRec(t) {
+  const stream = t.video.srcObject;
+  if (!stream || t.rec) return;
+  const type = REC_TYPES.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  const rec = t.rec = { size: `${t.video.videoWidth}x${t.video.videoHeight}` };
+  const show = (on) => { t.el.classList.toggle('recording', on); t.el.querySelector('.rec').hidden = !on; t.el.querySelector('.bRec').textContent = on ? '録画を止める' : '録画'; };
+  try {
+    rec.id = await mado.recStart(t.name, type.includes('mp4') ? 'mp4' : 'webm');
+    const r = rec.recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6, audioBitsPerSecond: 192e3 });
+    let writes = Promise.resolve(), failed = null;
+    r.ondataavailable = (e) => { if (e.data.size) writes = writes.then(async () => mado.recData(rec.id, await e.data.arrayBuffer())).catch((x) => { failed = failed || x; if (r.state !== 'inactive') r.stop(); }); };
+    r.onerror = (e) => { failed = failed || e.error; };
+    r.onstop = async () => {
+      t.video.removeEventListener('resize', turned);
+      await writes;
+      const file = await mado.recStop(rec.id);
+      if (t.rec === rec) { t.rec = null; show(false); }
+      toast(failed ? `録画の途中で保存できなくなりました（${failed.message}）。そこまでの分: ${file}` : `録画を保存しました: ${file}`);
+      if (rec.again && !failed && tiles.has(t.id)) startRec(t);
+    };
+    // a video file has one picture size, so turning the phone starts a new file
+    const turned = () => { if (`${t.video.videoWidth}x${t.video.videoHeight}` !== rec.size) { rec.again = true; if (r.state !== 'inactive') r.stop(); } };
+    t.video.addEventListener('resize', turned);
+    r.start(1000);
+    show(true);
+  } catch (e) {
+    if (rec.id) await mado.recStop(rec.id);
+    t.rec = null;
+    show(false);
+    toast(`録画を始められませんでした: ${e.message}`);
+  }
+}
+function stopRec(t) { t.rec.again = false; if (t.rec.recorder && t.rec.recorder.state !== 'inactive') t.rec.recorder.stop(); }
+
+// ---- receiving through this PC's hub ----
+function connectHub() {
+  link = new Mado.Link(hubUrl(`127.0.0.1:${state.port}`), { token: state.token, name: state.name, kind: 'host' }, {
+    welcome: (m) => { for (const id of [...tiles.keys()]) if (id !== 'airplay') removeTile(id); sync(m.sources); },
+    sources: (m) => sync(m.sources),
+    gone: (m) => removeTile(m.source),
+    signal: (m) => { const t = tiles.get(m.from); if (t && t.receiver) t.receiver.signal(m.data); },
+  });
+}
+function sync(sources) {
+  for (const s of sources) {
+    if (own.has(s.id) || s.kind === 'local' || tiles.has(s.id)) continue;
+    const t = addTile(s.id, s.name);
+    t.receiver = new Mado.Receiver(link, s.id, { stream: (x) => setStream(t, x), retry: () => { t.el.querySelector('.wait').hidden = false; }, connected: () => {} });
+  }
+  for (const id of [...tiles.keys()]) if (id !== 'airplay' && !sources.some((s) => s.id === id)) removeTile(id);
+}
+
+// ---- iPhone / iPad / Mac ----
+let air = null, airName = 'iPhone / iPad', relay = null, codeTimer;
+mado.onAirplayEvent((e) => {
+  if (e.event === 'client') airName = e.name || airName;
+  if (e.event === 'pin') {
+    $('airCode').hidden = !e.pin;
+    $('airCodeText').textContent = e.pin;
+    clearTimeout(codeTimer);
+    codeTimer = setTimeout(() => { $('airCode').hidden = true; }, 60000);
+  }
+  if (e.event === 'video') { $('airCode').hidden = true; startAir(); }
+  if (e.event === 'volume') { airVolume = e.value; if (air) air.volume(e.value); }
+  if (e.event === 'end') endAir();
+});
+let airVolume = 1;
+mado.onAirplayMedia((type, us, data) => { if (air) air.media(type, us, data); });
+function startAir() {
+  endAir();
+  air = new AirPlaySession();
+  air.volume(airVolume);
+  setStream(addTile('airplay', airName), air.stream);
+  // pass it on, so televisions and other devices can watch it too
+  relay = new Mado.Sender({ url: hubUrl(`127.0.0.1:${state.port}`), token: state.token, name: airName, kind: 'local', stream: air.stream, onready: (m) => own.add(m.id) });
+}
+function endAir() {
+  if (!air) return;
+  removeTile('airplay');
+  relay.stop();
+  relay = null;
+  air.close();
+  air = null;
+}
+$('airOn').onchange = $('airPin').onchange = () => mado.setAirplay({ enabled: $('airOn').checked, pin: $('airPin').checked });
+
+// ---- sending this PC's screen ----
+let sharing = null;
+$('share').onclick = async () => {
+  if ($('picker').open) return;
+  fillTargets();
+  $('picker').showModal();
+  listScreens();
+};
+async function listScreens() {
+  $('screens').textContent = '画面を調べています…';
+  $('go').disabled = true;
+  const { denied, list } = await mado.screens();
+  if (denied) { $('picker').close(); toast('「システム設定 → プライバシーとセキュリティ → 画面収録」で MadoMirror を許可して、起動し直してください。'); return; }
+  if (!list.length) {
+    const again = document.createElement('button');
+    Object.assign(again, { type: 'button', id: 'again', className: 'quiet', textContent: 'もう一度調べる', onclick: listScreens });
+    $('screens').replaceChildren('画面の一覧を取得できませんでした。', again);
+    return;
+  }
+  $('go').disabled = false;
+  $('screens').replaceChildren(...list.map((s, i) => {
+    const l = document.createElement('label'), r = document.createElement('input'), img = new Image(), n = document.createElement('span');
+    Object.assign(r, { type: 'radio', name: 'screen', value: s.id, checked: i === 0 });
+    img.src = s.image; img.alt = '';
+    n.textContent = s.name;
+    l.append(r, img, n);
+    return l;
+  }));
+}
+function fillTargets() {
+  const keep = $('target').value;
+  $('target').replaceChildren(new Option('テレビ・スマホのブラウザで見る', 'self'), ...state.peers.map((p) => new Option(`${p.name}（MadoMirror）`, `${p.address}:${p.port}`)), new Option('アドレスを入力する…', 'type'));
+  if ([...$('target').options].some((o) => o.value === keep)) $('target').value = keep;
+  else if (state.peers.length) $('target').selectedIndex = 1;
+  $('pickError').textContent = '';
+  targetChanged();
+}
+function targetChanged() {
+  const v = $('target').value;
+  $('hostField').hidden = v !== 'type';
+  $('pinField').hidden = v === 'self';
+}
+$('target').onchange = targetChanged;
+$('go').onclick = async (e) => {
+  e.preventDefault();
+  const v = $('target').value;
+  const fail = (m) => { $('pickError').textContent = m; };
+  const picked = document.querySelector('[name=screen]:checked');
+  if (!picked) return fail('送る画面を選んでください。');
+  let host = v === 'self' ? `127.0.0.1:${state.port}` : v;
+  if (v === 'type') {
+    const m = /^(?:https?:\/\/)?([\w.-]+)(?::(\d+))?\/?$/.exec($('host').value.trim());
+    if (!m) return fail('相手のアドレスを 192.168.1.10:8765 の形で入れてください。');
+    host = `${m[1]}:${m[2] || 8765}`;
+  }
+  const pin = $('targetPin').value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).trim();
+  if (v !== 'self' && !/^\d{6}$/.test(pin)) return fail('相手のパソコンに出ている6桁の番号を入れてください。');
+  $('go').disabled = true;
+  try {
+    const audio = $('withAudio').checked;
+    const sharp = $('quality').value === 'sharp';
+    await mado.pick(picked.value, picked.parentElement.textContent, audio);
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 60, max: 60 }, ...(sharp ? {} : { width: { max: 1920 }, height: { max: 1920 } }) },
+      audio: audio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
+    });
+    stopShare();
+    startShare(stream, host, v === 'self', pin, $('quality').value);
+    $('picker').close();
+  } catch (x) {
+    fail(`画面を取り込めませんでした: ${x.message}`);
+  } finally { $('go').disabled = false; }
+};
+function startShare(stream, host, self, pin, quality) {
+  const where = self ? '' : ($('target').selectedOptions[0].value === 'type' ? host : $('target').selectedOptions[0].text);
+  const say = (m) => { $('shareState').textContent = m; };
+  const count = (n) => say(self ? (n ? `画面を送っています（見ている端末: ${n}台）` : '見る端末でアドレスを開いてください') : (n ? `${where} に送っています` : `${where} につないでいます…`));
+  sharing = { stream };
+  sharing.sender = new Mado.Sender({
+    url: hubUrl(host), token: self ? state.token : undefined, pin, name: state.name, kind: self ? 'local' : 'pc', stream, quality,
+    onready: (m) => { if (self) own.add(m.id); count(0); },
+    onviewers: count,
+    ondown: () => say('接続が切れました。つなぎ直しています…'),
+    ondenied: (r) => { stopShare(); toast(r === 'blocked' ? '番号を続けて間違えたので、1分待ってからやり直してください。' : '相手の番号が違います。相手のパソコンに出ている番号を確かめてください。'); },
+  });
+  stream.getVideoTracks()[0].onended = stopShare;
+  $('stopShare').hidden = false;
+  $('share').textContent = '送る画面を変える';
+  count(0);
+  layout();
+}
+function stopShare() {
+  if (!sharing) return;
+  const s = sharing;
+  sharing = null;
+  s.sender?.stop();
+  s.stream.getTracks().forEach((t) => t.stop());
+  $('stopShare').hidden = true;
+  $('share').textContent = 'このパソコンの画面を送る';
+  $('shareState').textContent = '';
+  layout();
+}
+$('stopShare').onclick = stopShare;
+
+// ---- side panel ----
+const AIR_STATE = { starting: '準備しています…', ready: '受け取れます', off: '受け取りを止めています' };
+async function render(s) {
+  const reconnect = state && s.port !== state.port;
+  state = s;
+  $('pcName').textContent = s.name;
+  $('pin').textContent = s.pin;
+  if (!s.addresses.some((a) => a.address === address)) address = s.addresses[0]?.address || '';
+  $('address').textContent = address ? `${address}:${s.port}` : 'Wi-Fiにつながっていません';
+  $('addresses').hidden = s.addresses.length < 2;
+  $('addresses').replaceChildren(...s.addresses.map((a) => new Option(`${a.name}（${a.address}）`, a.address, false, a.address === address)));
+  const a = s.airplay;
+  const mac = s.platform === 'darwin';
+  $('airOn').checked = a.enabled; $('airPin').checked = a.pin;
+  $('airOn').parentElement.hidden = $('airPin').parentElement.hidden = $('airState').hidden = a.state === 'unavailable';
+  $('appleText').textContent = a.state === 'unavailable' && mac
+    ? 'Macに元からある機能で受け取れます。「システム設定 → 一般 → AirDropとContinuity」で「AirPlayレシーバー」をオンにして、iPhoneの「画面ミラーリング」からこのMacを選びます。'
+    : `コントロールセンターの「画面ミラーリング」で「${s.name}」を選びます。`;
+  $('airState').textContent = a.state === 'error' ? `受け取りの準備に失敗しました。オフにしてから、もう一度オンにしてください。${a.detail}` : (AIR_STATE[a.state] || '');
+  const url = address ? `http://${address}:${s.port}/#${s.pin}` : '';
+  if (url !== qrFor) { qrFor = url; $('qr').hidden = !url; if (url) $('qr').src = await mado.qr(url); }
+  if (reconnect) { link.close(); connectHub(); }
+}
+$('addresses').onchange = (e) => { address = e.target.value; render(state); };
+$('newPin').onclick = () => mado.newPin();
+$('folder').onclick = () => mado.openRecordings();
+$('onTop').onclick = (e) => { const on = e.target.getAttribute('aria-pressed') !== 'true'; e.target.setAttribute('aria-pressed', on); mado.onTop(on); };
+let toastTimer;
+function toast(m) { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 7000); }
+
+mado.onState(render);
+setInterval(async () => render(await mado.state()), 5000); // the network can change at any time
+mado.ready().then(async (s) => { await render(s); connectHub(); });

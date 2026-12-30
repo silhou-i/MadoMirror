@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src ws://127.0.0.1:* ws: http:; img-src 'self' data:; media-src 'self' blob: mediastream:; worker-src 'self' blob:; script-src 'self' blob:">
+<title>MadoMirror</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside>
+  <h1 id="pcName"></h1>
+  <p class="dim">スマホやタブレットを、このパソコンと同じWi-Fiにつないでください。</p>
+  <section class="code">
+    <img id="qr" alt="接続用のQRコード" width="168" height="168">
+    <dl>
+      <dt>番号</dt><dd id="pin"></dd>
+      <dt>アドレス</dt><dd id="address"></dd>
+    </dl>
+    <select id="addresses" aria-label="使うネットワーク" hidden></select>
+  </section>
+  <details open>
+    <summary>Android</summary>
+    <p>カメラでQRコードを読み取り、開いたページで「アプリで送る」を押します。</p>
+  </details>
+  <details open id="appleHelp">
+    <summary>iPhone・iPad・Mac</summary>
+    <p id="appleText"></p>
+    <label class="check"><input type="checkbox" id="airOn"> 画面ミラーリングを受け取る</label>
+    <label class="check"><input type="checkbox" id="airPin"> つなぐときに番号を求める</label>
+    <p id="airState" class="dim" role="status"></p>
+  </details>
+  <details>
+    <summary>テレビや別の端末で見る</summary>
+    <p>テレビなどのブラウザでアドレスを開き、番号を入れます。このパソコンに届いた画面も、このパソコンの画面も見られます。</p>
+  </details>
+  <button id="newPin" class="quiet small">番号を新しくする</button>
+</aside>
+<main>
+  <header>
+    <button id="share">このパソコンの画面を送る</button>
+    <span id="shareState" role="status"></span>
+    <button id="stopShare" class="quiet" hidden>送るのを止める</button>
+    <span class="gap"></span>
+    <button id="onTop" class="quiet" aria-pressed="false">常に手前に表示</button>
+    <button id="folder" class="quiet">録画フォルダー</button>
+  </header>
+  <div id="stage"><div id="empty"><h2>画面はまだ届いていません</h2><p>左の手順でつなぐと、ここに映ります。複数の端末を同時に映せます。</p></div></div>
+</main>
+<div id="airCode" role="alertdialog" aria-label="AirPlayの番号" hidden><p>iPhone・iPadに入れる番号</p><strong id="airCodeText"></strong></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="picker">
+  <form method="dialog">
+    <h2>送る画面を選ぶ</h2>
+    <div id="screens"></div>
+    <div class="fields">
+      <label>送り先<select id="target"></select></label>
+      <label id="hostField" hidden>相手のアドレス<input id="host" placeholder="192.168.1.10:8765"></label>
+      <label id="pinField" hidden>相手の番号<input id="targetPin" inputmode="numeric" maxlength="6" placeholder="000000"></label>
+      <label>画質<select id="quality"><option value="smooth">動きのなめらかさを優先（動画・ゲーム）</option><option value="sharp">文字のくっきりさを優先（資料）</option></select></label>
+      <label class="check" id="audioField"><input type="checkbox" id="withAudio" checked> パソコンの音も送る</label>
+    </div>
+    <p id="pickError" role="alert"></p>
+    <div class="actions"><button value="cancel" class="quiet" formnovalidate>やめる</button><button id="go" value="go">送る</button></div>
+  </form>
+</dialog>
+<template id="tile">
+  <figure class="tile">
+    <video autoplay playsinline></video>
+    <p class="wait">映像を待っています…</p>
+    <figcaption>
+      <span class="name"></span><span class="rec" hidden>録画中</span>
+      <button class="bRec">録画</button>
+      <button class="bMute">消音</button>
+      <input class="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="音量">
+      <button class="bFull">全画面</button>
+    </figcaption>
+  </figure>
+</template>
+<script src="../web/rtc.js"></script>
+<script src="airplay.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

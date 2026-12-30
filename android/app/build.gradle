@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'org.madomirror.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.madomirror.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+    // The key stays outside the repository. An update installs over an old version only with the same key.
+    signingConfigs {
+        release {
+            if (System.getenv('MADO_KEYSTORE')) {
+                storeFile file(System.getenv('MADO_KEYSTORE'))
+                storePassword System.getenv('MADO_KEYSTORE_PASSWORD')
+                keyAlias 'madomirror'
+                keyPassword System.getenv('MADO_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    packagingOptions { jniLibs { useLegacyPackaging true } }
+}
+
+dependencies {
+    implementation 'io.github.webrtc-sdk:android:150.7871.10'
+    implementation 'org.java-websocket:Java-WebSocket:1.6.0'
+    testImplementation 'junit:junit:4.13.2'
+}

@@ -1,0 +1,10 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+const call = (c) => (...a) => ipcRenderer.invoke(c, ...a);
+const on = (c) => (fn) => { ipcRenderer.on(c, (_e, ...a) => fn(...a)); };
+contextBridge.exposeInMainWorld('mado', {
+  ready: call('ready'), state: call('state'), qr: call('qr'), newPin: call('new-pin'), setAirplay: call('set-airplay'),
+  screens: call('screens'), pick: call('pick'), keepAwake: call('keep-awake'), fullscreen: call('fullscreen'), onTop: call('on-top'),
+  recStart: call('rec-start'), recData: call('rec-data'), recStop: call('rec-stop'), openRecordings: call('open-recordings'),
+  onState: on('state'), onAirplayEvent: on('airplay-event'), onAirplayMedia: on('airplay-media'),
+});

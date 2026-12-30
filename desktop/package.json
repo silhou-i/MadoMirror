@@ -1,0 +1,107 @@
+{
+  "name": "mado-mirror",
+  "productName": "MadoMirror",
+  "version": "1.0.0",
+  "description": "スマホ・タブレット・パソコンの画面を同じWi-Fi内でミラーリングするソフト",
+  "author": "MadoMirror",
+  "license": "GPL-3.0-or-later",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/unit.test.js",
+    "dist:win": "electron-builder --win --x64",
+    "dist:mac": "electron-builder --mac --x64 --arm64"
+  },
+  "dependencies": {
+    "bonjour-service": "^1.4.4",
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "org.madomirror.desktop",
+    "productName": "MadoMirror",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "ui/**",
+      "web/**",
+      "package.json"
+    ],
+    "asar": true,
+    "publish": null,
+    "extraResources": [
+      {
+        "from": "build/res/madomirror.apk",
+        "to": "madomirror.apk"
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "../THIRD_PARTY.md",
+        "to": "THIRD_PARTY.md"
+      }
+    ],
+    "electronLanguages": [
+      "ja",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "MadoMirror-Setup-${version}.${ext}",
+      "extraResources": [
+        {
+          "from": "build/res/airplay-win",
+          "to": "airplay"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "installerLanguages": [
+        "ja_JP"
+      ],
+      "language": "1041"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "identity": null,
+      "category": "public.app-category.utilities",
+      "artifactName": "MadoMirror-mac-${arch}-${version}.${ext}",
+      "extendInfo": {
+        "NSAudioCaptureUsageDescription": "パソコンの音を画面と一緒に送るために使います。",
+        "NSLocalNetworkUsageDescription": "同じWi-Fiの端末と画面をやり取りするために使います。",
+        "NSBonjourServices": [
+          "_madomirror._tcp"
+        ]
+      }
+    }
+  }
+}

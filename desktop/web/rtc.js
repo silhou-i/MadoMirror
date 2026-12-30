@@ -1,0 +1,175 @@
+// WebRTC shared by the desktop app and the browser viewer. Written without optional chaining
+// and other recent syntax, because television browsers run it too.
+(function (global) {
+  'use strict';
+
+  var ICE = { iceServers: [], bundlePolicy: 'max-bundle' }; // same LAN only, so no outside server is contacted
+  var QUALITY = {
+    smooth: { hint: 'motion', bitrate: 8000000, prefer: 'maintain-framerate', start: 4000 },
+    sharp: { hint: 'detail', bitrate: 20000000, prefer: 'maintain-resolution', start: 8000 },
+  };
+
+  function mungeSdp(sdp, startKbps) {
+    var opus = /a=rtpmap:(\d+) opus\/48000/i.exec(sdp);
+    if (opus) sdp = sdp.replace(new RegExp('a=fmtp:' + opus[1] + ' [^\\r\\n]*'), function (line) {
+      return line.indexOf('stereo=1') >= 0 ? line : line + ';stereo=1;sprop-stereo=1;maxaveragebitrate=192000';
+    });
+    if (startKbps) sdp = sdp.replace(/a=rtpmap:(\d+) (H264|VP8|VP9|AV1)\/90000\r\n/g, function (line, pt) {
+      var fmtp = new RegExp('a=fmtp:' + pt + ' ');
+      return fmtp.test(sdp) ? line : line + 'a=fmtp:' + pt + ' x-google-start-bitrate=' + startKbps + '\r\n';
+    }).replace(/a=fmtp:(\d+) ((?!apt=|minptime|x-google)[^\r\n]*(?:packetization-mode|profile-id|profile=)[^\r\n]*)/g, 'a=fmtp:$1 $2;x-google-start-bitrate=' + startKbps);
+    return sdp;
+  }
+
+  // Signalling connection to a hub. Comes back by itself after a network drop.
+  function Link(url, hello, on) { this.url = url; this.hello = hello; this.on = on; this.wait = 500; this.closed = false; this.open(); }
+  Link.prototype.open = function () {
+    var self = this;
+    var ws = this.ws = new WebSocket(this.url);
+    var welcomed = false;
+    ws.onopen = function () { ws.send(JSON.stringify(Object.assign({ type: 'hello' }, self.hello))); };
+    ws.onmessage = function (e) {
+      var m = JSON.parse(e.data);
+      if (m.type === 'welcome') { welcomed = true; self.id = m.id; self.wait = 500; }
+      if (m.type === 'denied') self.closed = true;
+      if (self.on[m.type]) self.on[m.type](m);
+    };
+    ws.onclose = function (e) {
+      if (ws !== self.ws) return;
+      if (e.code === 4001) { self.closed = true; if (self.on.denied) self.on.denied({ reason: 'changed' }); return; }
+      if (self.closed) return;
+      if (self.on.down) self.on.down({ everConnected: welcomed });
+      self.timer = setTimeout(function () { self.open(); }, self.wait);
+      self.wait = Math.min(self.wait * 2, 5000);
+    };
+  };
+  Link.prototype.send = function (m) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); };
+  Link.prototype.close = function () { this.closed = true; clearTimeout(this.timer); if (this.ws) this.ws.close(); };
+
+  // Sends one MediaStream to every device that asks for it.
+  function Sender(opts) {
+    var self = this;
+    this.stream = opts.stream;
+    this.quality = QUALITY[opts.quality] || QUALITY.smooth;
+    this.peers = {};
+    this.stream.getVideoTracks().forEach(function (t) { if ('contentHint' in t) t.contentHint = self.quality.hint; });
+    this.link = new Link(opts.url, { pin: opts.pin, token: opts.token, name: opts.name, kind: opts.kind }, {
+      welcome: function (m) { self.dropAll(); self.link.send({ type: 'publish', name: opts.name, kind: opts.kind }); if (opts.onready) opts.onready(m); },
+      denied: function (m) { self.stop(); if (opts.ondenied) opts.ondenied(m.reason); },
+      down: function (m) { if (opts.ondown) opts.ondown(m); },
+      join: function (m) { self.join(m.viewer); },
+      leave: function (m) { self.drop(m.viewer); },
+      signal: function (m) { self.signal(m.from, m.data); },
+    });
+    this.onviewers = opts.onviewers || function () {};
+  }
+  Sender.prototype.join = function (viewer) {
+    var self = this;
+    this.drop(viewer);
+    var pc = new RTCPeerConnection(ICE);
+    var peer = this.peers[viewer] = { pc: pc, queue: [] };
+    pc.onicecandidate = function (e) { if (e.candidate) self.link.send({ type: 'signal', to: viewer, data: { candidate: e.candidate } }); };
+    pc.onconnectionstatechange = function () { if (pc.connectionState === 'failed' && self.peers[viewer] === peer) self.drop(viewer); };
+    this.stream.getTracks().forEach(function (track) {
+      var tr = pc.addTransceiver(track, { direction: 'sendonly', streams: [self.stream] });
+      if (track.kind !== 'video') return;
+      preferH264(tr);
+      var p = tr.sender.getParameters();
+      p.degradationPreference = self.quality.prefer;
+      if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      p.encodings[0].maxBitrate = self.quality.bitrate;
+      p.encodings[0].maxFramerate = 60;
+      p.encodings[0].networkPriority = 'high';
+      tr.sender.setParameters(p).catch(function () {});
+    });
+    pc.createOffer().then(function (o) {
+      return pc.setLocalDescription(o);
+    }).then(function () {
+      self.link.send({ type: 'signal', to: viewer, data: { sdp: pc.localDescription } });
+    }).catch(function () { self.drop(viewer); });
+    this.onviewers(Object.keys(this.peers).length);
+  };
+  Sender.prototype.signal = function (from, data) {
+    var peer = this.peers[from];
+    if (!peer || !data) return;
+    if (data.sdp) {
+      peer.pc.setRemoteDescription({ type: 'answer', sdp: mungeSdp(data.sdp.sdp, this.quality.start) }).then(function () {
+        peer.queue.splice(0).forEach(function (c) { peer.pc.addIceCandidate(c).catch(function () {}); });
+      }).catch(function () {});
+    } else if (data.candidate) {
+      if (peer.pc.remoteDescription) peer.pc.addIceCandidate(data.candidate).catch(function () {});
+      else peer.queue.push(data.candidate);
+    }
+  };
+  Sender.prototype.drop = function (viewer) {
+    if (!this.peers[viewer]) return;
+    this.peers[viewer].pc.close();
+    delete this.peers[viewer];
+    this.onviewers(Object.keys(this.peers).length);
+  };
+  Sender.prototype.dropAll = function () { Object.keys(this.peers).forEach(this.drop, this); };
+  Sender.prototype.stop = function () { this.dropAll(); this.link.send({ type: 'unpublish' }); this.link.close(); };
+
+  // Nearly every phone, television and PC decodes H.264 in hardware, which keeps the delay low.
+  function preferH264(tr) {
+    if (!tr.setCodecPreferences || !RTCRtpSender.getCapabilities) return;
+    var all = RTCRtpSender.getCapabilities('video').codecs;
+    var h264 = all.filter(function (c) { return /h264/i.test(c.mimeType) && /packetization-mode=1/.test(c.sdpFmtpLine || ''); });
+    try { tr.setCodecPreferences(h264.concat(all.filter(function (c) { return h264.indexOf(c) < 0; }))); } catch (e) { /* keep the default order */ }
+  }
+
+  // Receives one source over an open Link. The owner passes 'signal' messages from that source in.
+  function Receiver(link, source, on) { this.link = link; this.source = source; this.on = on; this.stopped = false; this.start(); }
+  Receiver.prototype.start = function () {
+    clearTimeout(this.timer);
+    if (this.pc) this.pc.close();
+    this.pc = null;
+    this.queue = [];
+    if (this.stopped) return;
+    this.link.send({ type: 'watch', source: this.source });
+    this.later(8000); // ask again if nothing has arrived by then
+  };
+  Receiver.prototype.later = function (ms) {
+    var self = this;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(function () { if (self.on.retry) self.on.retry(); self.start(); }, ms);
+  };
+  Receiver.prototype.signal = function (data) {
+    var self = this;
+    if (this.stopped || !data) return;
+    if (data.sdp) {
+      if (this.pc) this.pc.close();
+      var pc = this.pc = new RTCPeerConnection(ICE);
+      pc.onicecandidate = function (e) { if (e.candidate) self.link.send({ type: 'signal', to: self.source, data: { candidate: e.candidate } }); };
+      pc.ontrack = function (e) {
+        try { e.receiver.jitterBufferTarget = 0; } catch (x) { /* not supported */ }
+        try { e.receiver.playoutDelayHint = 0; } catch (x) { /* not supported */ }
+        if (self.on.stream) self.on.stream(e.streams[0] || new MediaStream([e.track]));
+      };
+      pc.onconnectionstatechange = function () {
+        if (pc !== self.pc) return;
+        if (pc.connectionState === 'connected') { clearTimeout(self.timer); if (self.on.connected) self.on.connected(); }
+        if (pc.connectionState === 'failed') self.later(200);
+        if (pc.connectionState === 'disconnected') self.later(3000);
+      };
+      pc.setRemoteDescription(data.sdp).then(function () { return pc.createAnswer(); }).then(function (a) {
+        return pc.setLocalDescription({ type: 'answer', sdp: mungeSdp(a.sdp) });
+      }).then(function () {
+        self.link.send({ type: 'signal', to: self.source, data: { sdp: pc.localDescription } });
+        self.queue.splice(0).forEach(function (c) { pc.addIceCandidate(c).catch(function () {}); });
+      }).catch(function () { if (pc === self.pc) self.later(1000); });
+    } else if (data.candidate) {
+      if (this.pc && this.pc.remoteDescription && this.pc.localDescription) this.pc.addIceCandidate(data.candidate).catch(function () {});
+      else this.queue.push(data.candidate);
+    }
+  };
+  Receiver.prototype.stop = function () {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    if (this.pc) this.pc.close();
+    this.pc = null;
+    this.link.send({ type: 'unwatch', source: this.source });
+  };
+
+  global.Mado = { Link: Link, Sender: Sender, Receiver: Receiver, mungeSdp: mungeSdp };
+})(typeof window === 'undefined' ? module.exports : window);
