@@ -12,7 +12,7 @@ target_compile_definitions(airplay-helper PRIVATE NOHOLD PLIST_210 PLIST_230 LIB
      OPENSSL_API_COMPAT=0x10101000L _FILE_OFFSET_BITS=64)
 target_link_directories(airplay-helper PRIVATE ${DEPS_PREFIX}/lib)
 target_link_libraries(airplay-helper plist-2.0 fdk-aac crypto m)
-if(WIN32)
+if(WIN32 AND NOT CMAKE_HOST_WIN32)
   target_include_directories(airplay-helper PRIVATE compat) # Windows.h on a case-sensitive file system
   target_link_options(airplay-helper PRIVATE -static -s)
   target_link_libraries(airplay-helper pthread ws2_32 iphlpapi crypt32 shell32 bcrypt)

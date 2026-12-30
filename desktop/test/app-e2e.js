@@ -1,5 +1,6 @@
 'use strict';
-// xvfb-run node test/app-e2e.js WORKDIR SHOTS: drives the real app plus a browser through every path.
+// xvfb-run -a -s "-screen 0 1280x800x24 -extension MIT-SHM" node test/app-e2e.js WORKDIR SHOTS [air|device|share]
+// (screen capture often fails to start on a virtual display that has MIT-SHM): drives the real app plus a browser through every path.
 const { _electron, chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -19,7 +20,7 @@ const frames = (page, sel = 'video') => page.evaluate(async (s) => {
 let app;
 (async () => {
   app = await _electron.launch({ executablePath: require('electron'), args: [process.env.MADO_APP || root, '--no-sandbox', '--lang=ja'], env: { ...process.env, MADO_USERDATA: ud, MADO_PORT: PORT, XDG_VIDEOS_DIR: dir } });
-  app.process().stderr.on('data', (d) => { if (/Uncaught|TypeError|ReferenceError/.test(d)) console.log(String(d)); });
+  app.process().stderr.on('data', (d) => { if (process.env.DEBUG_UI ? !/dbus/.test(d) : /Uncaught|TypeError|ReferenceError/.test(d)) console.log(String(d)); });
   await app.evaluate(({ app: a }, d) => a.setPath('videos', d), dir);
   const ui = await app.firstWindow();
   if (process.env.DEBUG_UI) setInterval(async () => console.log(await ui.evaluate('JSON.stringify([!!air, air&&air.codec, air&&air.frames, air&&air.decoder&&air.decoder.state, air&&air.writer.desiredSize, tiles.size, document.querySelector(".tile video")?.readyState])').catch(() => '')), 1000).unref();
