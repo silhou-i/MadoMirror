@@ -1,7 +1,7 @@
 {
   "name": "mado-mirror",
   "productName": "MadoMirror",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "スマホ・タブレット・パソコンの画面を同じWi-Fi内でミラーリングするソフト",
   "author": "MadoMirror",
   "license": "GPL-3.0-or-later",
@@ -75,7 +75,8 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
       "installerLanguages": [
         "ja_JP"
       ],
