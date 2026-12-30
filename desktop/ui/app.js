@@ -308,8 +308,8 @@ $('stopShare').onclick = stopShare;
 // ---- keeping the sound when the PC's speakers are switched ----
 // The sound is taken from the output that was in use when sharing began. After a switch that one falls silent,
 // so it is taken again from the new one.
-async function speakers() {
-  if (state.platform === 'linux') return mado.soundOutput();
+const speakers = () => (state.platform === 'linux' ? mado.soundOutput() : pageSpeakers());
+async function pageSpeakers() {
   const out = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
   const d = out.find((x) => x.deviceId === 'default') || out[0];
   return d ? `${d.groupId}|${d.label}` : '';

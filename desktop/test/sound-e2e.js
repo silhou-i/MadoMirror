@@ -28,6 +28,7 @@ const check = (name, ok, info = '') => { console.log(ok ? 'ok  ' : 'FAIL', name,
       return s;
     };
   });
+  await ui.evaluate(() => { setInterval(async () => { const s = sharing; if (!s || s.speakers === undefined) return; const now = await pageSpeakers(); if (s.page === undefined) s.page = now; if (now !== s.page) { s.page = now; renewSound(s); } }, 500); }); // how Windows is asked
   await ui.click('#share');
   for (let i = 0; i < 10; i++) { await ui.waitForSelector('#screens img, #again', { timeout: 15000 }); if (!await ui.isDisabled('#go')) break; if (await ui.locator('#again').count()) await ui.click('#again'); await ui.waitForTimeout(300); }
   await ui.check('#withControl'); await ui.click('#go');

@@ -24,14 +24,14 @@ const check = (n, ok, i = '') => { console.log(ok ? 'ok  ' : 'FAIL', n, i); if (
   await p.waitForFunction(() => document.querySelector('#video').videoWidth > 0);
   const tone = () => p.evaluate(async () => {
     const c = new AudioContext(), n = c.createAnalyser(); n.fftSize = 8192; c.createMediaStreamSource(document.querySelector('#video').srcObject).connect(n);
-    await new Promise((r) => setTimeout(r, 900)); const d = new Float32Array(4096); n.getFloatFrequencyData(d); let k = 1; for (let i = 1; i < 4096; i++) if (d[i] > d[k]) k = i;
-    const hz = Math.round(k * c.sampleRate / 8192); await c.close(); return d[k] > -70 ? hz : 0;
+    await new Promise((r) => setTimeout(r, 900)); const d = new Float32Array(4096); n.getFloatFrequencyData(d); 
+    const at = (hz) => { const i = Math.round(hz * 8192 / c.sampleRate); return Math.round(Math.max(d[i - 1], d[i], d[i + 1])); }; const r = [at(440), at(880)]; await c.close(); return r;
   });
-  const until = async (hz) => { let t = 0; for (let i = 0; i < 12; i++) { t = await tone(); if (Math.abs(t - hz) < 12) break; } return t; };
-  const near = (a, hz) => Math.abs(a - hz) < 12;
-  let t = await until(440); check('パソコンの音がブラウザに届く', near(t, 440), `${t}Hz`);
+  // PulseAudio takes what is playing along to the new output, so there both tones are heard: 880 Hz tells the outputs apart
+  const until = async (i) => { let t = []; for (let n = 0; n < 12; n++) { t = await tone(); if (t[i] > -65) break; } return t; };
+  let t = await until(0); check('パソコンの音がブラウザに届く', t[0] > -65 && t[1] < -80, `440Hz ${t[0]}dB 880Hz ${t[1]}dB`);
   execSync('pactl set-default-sink b');
-  const s = Date.now(); t = await until(880); check('出力先を切り替えても音が続く', near(t, 880), `${t}Hz ${Math.round((Date.now() - s) / 1000)}秒`);
+  const s = Date.now(); t = await until(1); check('出力先を切り替えても音が続く', t[1] > -65, `440Hz ${t[0]}dB 880Hz ${t[1]}dB ${Math.round((Date.now() - s) / 1000)}秒`);
   await b.close(); await app.close();
   console.log(bad ? `${bad}件失敗` : '全部通りました'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.log('FAIL', e.message.slice(0, 500)); if (app) app.process().kill('SIGKILL'); process.exit(1); });
