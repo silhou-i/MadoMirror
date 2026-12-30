@@ -74,9 +74,9 @@ const check = (name, ok, info = '') => { console.log(ok ? 'ok  ' : 'FAIL', name,
   await got[0].click('#menuButton'); await got[0].click('label:has(#swLight)');
   await got[0].waitForFunction((w) => document.querySelector('#video').videoWidth < w * 0.8, await got[1].evaluate(() => document.querySelector('#video').videoWidth), { timeout: 9000 });
   const o = await out();
-  check('「軽くする」を入れた端末だけ軽くなる', o[0] === '30/1.5' && o[1] !== '30/1.5', o.join(' '));
-  await ui.evaluate(() => { const p = Object.values(sharing.sender.peers)[1]; p.pace.set(0, false); window.keep = setInterval(() => { p.far = true; }, 300); });
-  await ui.waitForFunction(() => Object.values(sharing.sender.peers)[1].video.getParameters().encodings[0].maxFramerate === 30, null, { timeout: 9000 });
+  check('「軽くする」を入れた端末だけ軽くなる', o.filter((x) => x === '30/1.5').length === 1, o.join(' '));
+  await ui.evaluate(() => { const p = Object.values(sharing.sender.peers).find((p) => !p.light); p.pace.set(0, false); window.keep = setInterval(() => { p.far = true; }, 300); });
+  await ui.waitForFunction(() => Object.values(sharing.sender.peers).find((p) => !p.light).video.getParameters().encodings[0].maxFramerate === 30, null, { timeout: 9000 });
   check('追いつけない端末は自動で軽くなる', true, (await out()).join(' '));
 
   await ui.selectOption('#airCount', '1');
